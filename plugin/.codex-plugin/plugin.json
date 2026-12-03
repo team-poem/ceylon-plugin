@@ -1,0 +1,12 @@
+{
+  "name": "salon",
+  "version": "0.2.1",
+  "description": "Publish the HTML screens your agent builds to a shared salon board, live, with no approval step.",
+  "author": {"name": "team-poem"},
+  "repository": "https://github.com/team-poem/salon-plugin",
+  "license": "UNLICENSED",
+  "keywords": ["salon", "design", "mcp", "screens"],
+  "mcpServers": {
+    "salon": {"command": "node", "cwd": ".", "args": ["./mcp/server.mjs"]}
+  }
+}
