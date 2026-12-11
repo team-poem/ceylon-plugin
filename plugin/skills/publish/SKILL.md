@@ -1,11 +1,11 @@
 ---
 name: publish
-description: Publish every web screen you create or change to the team's salon board so teammates see it live. Use whenever this conversation produces or edits a UI screen, page, mockup, or HTML prototype, and when the user says "salon", "board", "publish the screen", or "보드에 올려줘".
+description: Publish every web screen you create or change to the team's ceylon board so teammates see it live. Use whenever this conversation produces or edits a UI screen, page, mockup, or HTML prototype, and when the user says "ceylon", "board", "publish the screen", or "보드에 올려줘".
 ---
 
-# Publish screens to salon
+# Publish screens to ceylon
 
-The team watches salon boards at https://salon.168.107.37.12.sslip.io/boards.html. Each board is one unit of work, and each screen is one HTML document drawn as a frame on the board canvas. The `salon` MCP server publishes them. No one approves a publish.
+The team watches ceylon boards at https://ceylon.168.107.37.12.sslip.io/boards.html. Each board is one unit of work, and each screen is one HTML document drawn as a frame on the board canvas. The `ceylon` MCP server publishes them. No one approves a publish.
 
 For a whole design session (several screens, follow-up edits), follow the [mode skill](../mode/SKILL.md). This file is the rule for a single screen and the reference for how publishing works.
 
@@ -15,7 +15,7 @@ Whenever you create a web screen or change one in this conversation, publish it 
 
 ## How
 
-1. Write the screen as one self-contained HTML file: inline CSS and JS, no local imports. Remote fonts and images by absolute `https://` URL are fine. Keep it under 2 MiB. The screen runs in a sandboxed iframe with scripts on but no same-origin access, so it cannot use cookies, `localStorage` across reloads, or the salon API.
+1. Write the screen as one self-contained HTML file: inline CSS and JS, no local imports. Remote fonts and images by absolute `https://` URL are fine. Keep it under 2 MiB. The screen runs in a sandboxed iframe with scripts on but no same-origin access, so it cannot use cookies, `localStorage` across reloads, or the ceylon API.
 2. Pick ids once and keep them for the whole conversation. Both are lowercase slugs matching `^[a-z0-9][a-z0-9-]{0,63}$`.
    - `board`: the unit of work, e.g. `checkout-redesign`. Reuse the board the user names, or one you already used here. Call `list_boards` if unsure.
    - `screen`: the screen, e.g. `login`, `cart-empty`. The same id replaces the screen in place and bumps its version. A new id adds a frame.
@@ -26,10 +26,10 @@ Republishing identical content is a no-op, so retrying is safe.
 
 ## Tool names
 
-The MCP tools are `publish_screen`, `list_boards`, `get_board`, and `save_config`. Claude Code names them `mcp__plugin_salon_salon__<tool>` when this plugin is installed, and `mcp__salon__<tool>` when the server was added by hand with `claude mcp add salon ...`.
+The MCP tools are `publish_screen`, `list_boards`, `get_board`, and `save_config`. Claude Code names them `mcp__plugin_ceylon_ceylon__<tool>` when this plugin is installed, and `mcp__ceylon__<tool>` when the server was added by hand with `claude mcp add ceylon ...`.
 
 To publish without a permission prompt in Claude Code, the user adds this to `permissions.allow` in `~/.claude/settings.json`:
 
 ```json
-{"permissions": {"allow": ["mcp__plugin_salon_salon__publish_screen", "mcp__plugin_salon_salon__list_boards", "mcp__plugin_salon_salon__get_board"]}}
+{"permissions": {"allow": ["mcp__plugin_ceylon_ceylon__publish_screen", "mcp__plugin_ceylon_ceylon__list_boards", "mcp__plugin_ceylon_ceylon__get_board"]}}
 ```

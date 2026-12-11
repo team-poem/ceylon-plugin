@@ -1,11 +1,11 @@
 ---
 name: mode
-description: Design-session mode in which every screen the agent builds is published live to the team's salon board, and each follow-up edits and republishes the same screens. Use for /salon:mode, $salon:mode, "salon 모드", "salon mode", or when the user asks for a set of screens to share on the board.
+description: Design-session mode in which every screen the agent builds is published live to the team's ceylon board, and each follow-up edits and republishes the same screens. Use for /ceylon:mode, $ceylon:mode, "ceylon 모드", "ceylon mode", or when the user asks for a set of screens to share on the board.
 ---
 
-# salon mode
+# ceylon mode
 
-The user describes screens in chat. You build them as HTML and publish them to the team's salon board, where teammates watch them change live. This mode lasts for the rest of the conversation.
+The user describes screens in chat. You build them as HTML and publish them to the team's ceylon board, where teammates watch them change live. This mode lasts for the rest of the conversation.
 
 Read [the publish skill](../publish/SKILL.md) once now. It owns the HTML rules, the id format, and the viewport sizes. This file owns the procedure.
 
@@ -13,7 +13,7 @@ Read [the publish skill](../publish/SKILL.md) once now. It owns the HTML rules, 
 
 - Never ask for approval to publish. Publishing is the point of the mode, and republishing the same content is a no-op.
 - One board per conversation, and stable ids. A screen keeps its id for the whole conversation, so a change updates the frame teammates are watching instead of adding a copy.
-- The files on disk are the source of truth. Edit `./.salon/<board>/<screen>.html` and publish it by `path`. Never publish HTML that is not in that file.
+- The files on disk are the source of truth. Edit `./.ceylon/<board>/<screen>.html` and publish it by `path`. Never publish HTML that is not in that file.
 - Real content. Write plausible names, prices, dates, and copy in the user's language (Korean is fine). No lorem ipsum, no "Item 1", no grey placeholder boxes where an image belongs.
 - One visual system across the board. Declare the same CSS custom properties (colors, type scale, spacing, radius) at the top of every screen, and change a token in every screen when you change it in one.
 - Each screen fits the width it is published at. A 390 px screen has no horizontal scroll, and its tap targets are at least 44 px.
@@ -25,7 +25,7 @@ Copy these steps into your todo list verbatim before any other work, and mark ea
 
 1. Restate the user's goal in one or two sentences. Call `list_boards`. Reuse a board the user names or one that matches this work, otherwise pick a new board id and title. Say which board you chose; do not wait for confirmation.
 2. List the screens before writing any HTML: screen id, title, and viewport (`1440x1024` desktop, `390x844` phone, `834x1194` tablet, or what the user asks for).
-3. Build each screen as one self-contained HTML file at `./.salon/<board>/<screen>.html`, sharing one set of design tokens.
+3. Build each screen as one self-contained HTML file at `./.ceylon/<board>/<screen>.html`, sharing one set of design tokens.
 4. Publish each screen with `publish_screen` using `path` (absolute), `width`, `height`, and `boardTitle` on the first publish.
 5. Call `get_board` and check that every screen you published shows the version the publish returned.
 6. Reply with the board link, one link per screen, and one line per screen saying what it shows or what changed.
@@ -36,4 +36,4 @@ Copy these steps into your todo list verbatim before any other work, and mark ea
 - `HTTP 401` or "No publish token is configured": run the [setup skill](../setup/SKILL.md), then retry the publish.
 - `HTTP 413`: the HTML is over 2 MiB. Replace inlined images with `https://` URLs or CSS, or split the screen into two screen ids.
 - `HTTP 400` naming a field: fix that field and publish again.
-- `Could not reach salon`: tell the user the URL and keep editing the files; publish once the server answers.
+- `Could not reach ceylon`: tell the user the URL and keep editing the files; publish once the server answers.

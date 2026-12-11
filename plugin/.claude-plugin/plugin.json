@@ -1,9 +1,9 @@
 {
-  "name": "salon",
-  "version": "0.2.1",
-  "description": "Publish the HTML screens your agent builds to a shared salon board, live, with no approval step.",
+  "name": "ceylon",
+  "version": "0.3.0",
+  "description": "Publish the HTML screens your agent builds to a shared ceylon board, live, with no approval step.",
   "author": {"name": "team-poem"},
-  "repository": "https://github.com/team-poem/salon-plugin",
+  "repository": "https://github.com/team-poem/ceylon-plugin",
   "license": "UNLICENSED",
-  "keywords": ["salon", "design", "mcp", "screens"]
+  "keywords": ["ceylon", "design", "mcp", "screens"]
 }

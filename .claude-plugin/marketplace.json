@@ -4,9 +4,9 @@
   "metadata": {"description": "team-poem plugins for Claude Code and Codex."},
   "plugins": [
     {
-      "name": "salon",
+      "name": "ceylon",
       "source": "./plugin",
-      "description": "Publish the HTML screens your agent builds to a shared salon board, live."
+      "description": "Publish the HTML screens your agent builds to a shared ceylon board, live."
     }
   ]
 }

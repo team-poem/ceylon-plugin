@@ -1,41 +1,49 @@
 #!/usr/bin/env node
-// Zero-dependency stdio MCP server that publishes HTML screens to salon boards.
+// Zero-dependency stdio MCP server that publishes HTML screens to ceylon boards.
 import {chmod, mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'salon', version: '0.2.1'};
+const SERVER_INFO = {name: 'ceylon', version: '0.3.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
-const DEFAULT_URL = 'https://salon.168.107.37.12.sslip.io';
-const CONFIG_PATH = join(homedir(), '.config', 'salon', 'config.json');
-const SETUP_HINT = 'Run the salon setup skill (/salon:setup) to save a valid token.';
+const DEFAULT_URL = 'https://ceylon.168.107.37.12.sslip.io';
+const CONFIG_PATH = join(homedir(), '.config', 'ceylon', 'config.json');
+// Read-only fallback for tokens saved before the Salon -> Ceylon rename.
+const LEGACY_CONFIG_PATH = join(homedir(), '.config', 'salon', 'config.json');
+const SETUP_HINT = 'Run the ceylon setup skill (/ceylon:setup) to save a valid token.';
 
 // Read on every call so a token saved mid-session takes effect without a restart.
 // Each field resolves on its own: environment variable, then config file, then default.
 async function loadConfig() {
-  let file = {};
-  try {
-    file = JSON.parse(await readFile(CONFIG_PATH, 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw new ToolError(`Could not read ${CONFIG_PATH}: ${error.message}. Fix or delete it, then ${SETUP_HINT}`);
+  let file = {}, filePath = CONFIG_PATH;
+  for (const path of [CONFIG_PATH, LEGACY_CONFIG_PATH]) {
+    try {
+      file = JSON.parse(await readFile(path, 'utf8'));
+      filePath = path;
+      if (path === LEGACY_CONFIG_PATH && file?.url === 'https://salon.168.107.37.12.sslip.io') delete file.url;
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw new ToolError(`Could not read ${path}: ${error.message}. Fix or delete it, then ${SETUP_HINT}`);
+    }
   }
-  if (typeof file !== 'object' || file === null || Array.isArray(file)) throw new ToolError(`${CONFIG_PATH} must hold a JSON object like {"token": "..."}. Fix or delete it, then ${SETUP_HINT}`);
-  const pick = (envName, key, fallback) => {
-    if (process.env[envName]) return [process.env[envName], `env ${envName}`];
-    if (typeof file[key] === 'string' && file[key]) return [file[key], CONFIG_PATH];
+  if (typeof file !== 'object' || file === null || Array.isArray(file)) throw new ToolError(`${filePath} must hold a JSON object like {"token": "..."}. Fix or delete it, then ${SETUP_HINT}`);
+  const pick = (envNames, key, fallback) => {
+    const envName = envNames.find(name => process.env[name]);
+    if (envName) return [process.env[envName], `env ${envName}`];
+    if (typeof file[key] === 'string' && file[key]) return [file[key], filePath];
     return [fallback, fallback ? 'default' : 'none'];
   };
-  const [url, urlSource] = pick('SALON_URL', 'url', DEFAULT_URL);
-  const [token, tokenSource] = pick('SALON_TOKEN', 'token', '');
+  const [url, urlSource] = pick(['CEYLON_URL', 'SALON_URL'], 'url', DEFAULT_URL);
+  const [token, tokenSource] = pick(['CEYLON_TOKEN', 'SALON_TOKEN'], 'token', '');
   return {url: url.replace(/\/+$/, ''), urlSource, token, tokenSource, file};
 }
 
 const tools = [
   {
     name: 'publish_screen',
-    description: 'Publish or replace one self-contained HTML screen on a salon board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. Returns the board URL to give the user.',
+    description: 'Publish or replace one self-contained HTML screen on a ceylon board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. Returns the board URL to give the user.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -54,22 +62,22 @@ const tools = [
   },
   {
     name: 'list_boards',
-    description: 'List salon boards, newest first, with screen counts and authors.',
+    description: 'List ceylon boards, newest first, with screen counts and authors.',
     inputSchema: {type: 'object', properties: {}, additionalProperties: false},
   },
   {
     name: 'get_board',
-    description: 'Show one salon board and its screens (ids, titles, sizes, versions).',
+    description: 'Show one ceylon board and its screens (ids, titles, sizes, versions).',
     inputSchema: {type: 'object', properties: {board: {type: 'string', pattern: SLUG}}, required: ['board'], additionalProperties: false},
   },
   {
     name: 'save_config',
-    description: `Check a salon publish token against the server and, if it is accepted, save it to ${CONFIG_PATH} (mode 600) so every later session can publish. Nothing is saved when the server rejects the token.`,
+    description: `Check a ceylon publish token against the server and, if it is accepted, save it to ${CONFIG_PATH} (mode 600) so every later session can publish. Nothing is saved when the server rejects the token.`,
     inputSchema: {
       type: 'object',
       properties: {
         token: {type: 'string', minLength: 1, description: 'The personal publish token the admin gave the user.'},
-        url: {type: 'string', description: `salon base URL. Omit for the team server (${DEFAULT_URL}).`},
+        url: {type: 'string', description: `ceylon base URL. Omit for the team server (${DEFAULT_URL}).`},
       },
       required: ['token'],
       additionalProperties: false,
@@ -89,7 +97,7 @@ async function api(config, method, path, body) {
   try {
     response = await fetch(config.url + path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000)});
   } catch (error) {
-    throw new ToolError(`Could not reach salon at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
+    throw new ToolError(`Could not reach ceylon at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
   }
   const text = await response.text();
   if (!response.ok) {
@@ -99,7 +107,7 @@ async function api(config, method, path, body) {
     const hint = response.status === 401 ? ` ${credential} ${SETUP_HINT}`
       : response.status === 403 ? ` The server refused this request without a publish token. ${SETUP_HINT}`
       : response.status === 413 ? ' HTML must be at most 2 MiB: inline fewer or smaller assets, or split the screen.' : '';
-    throw new ToolError(`salon ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`);
+    throw new ToolError(`ceylon ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`);
   }
   return text ? JSON.parse(text) : null;
 }
@@ -126,7 +134,7 @@ const handlers = {
   },
   async list_boards(args, config) {
     const boards = await api(config, 'GET', '/api/boards');
-    const header = `salon ${config.url}, token from ${config.tokenSource}${config.token ? ' (accepted)' : ': publishing will fail until setup'}.`;
+    const header = `ceylon ${config.url}, token from ${config.tokenSource}${config.token ? ' (accepted)' : ': publishing will fail until setup'}.`;
     if (!boards.length) return `${header}\nNo boards yet.`;
     return [header, ...boards.map(b => `- ${b.id} "${b.title}": ${b.screenCount} screen(s), updated ${b.updatedAt} by ${b.authors.join(', ')}\n  ${boardURL(config, b.id)}`)].join('\n');
   },
@@ -140,14 +148,14 @@ const handlers = {
     if (!token) throw new ToolError('token is required.');
     const saved = {...config.file, token};
     if (args.url !== undefined) saved.url = String(args.url).replace(/\/+$/, '');
-    const url = process.env.SALON_URL ? config.url : (saved.url || DEFAULT_URL);
+    const url = config.urlSource.startsWith('env') ? config.url : (saved.url || DEFAULT_URL);
     const boards = await api({...config, url, token, tokenSource: 'entered for setup'}, 'GET', '/api/boards');
     await mkdir(dirname(CONFIG_PATH), {recursive: true, mode: 0o700});
     const temp = `${CONFIG_PATH}.${process.pid}.tmp`;
     await writeFile(temp, JSON.stringify(saved, null, 2) + '\n', {mode: 0o600});
     await chmod(temp, 0o600);
     await rename(temp, CONFIG_PATH);
-    const shadowed = process.env.SALON_TOKEN ? ' Warning: SALON_TOKEN is set in this environment and overrides the saved token; unset it to use the file.' : '';
+    const shadowed = config.tokenSource.startsWith('env') ? ` Warning: ${config.tokenSource.slice(4)} is set in this environment and overrides the saved token; unset it to use the file.` : '';
     return `Token accepted by ${url} and saved to ${CONFIG_PATH} (mode 600). ${boards.length} board(s) visible.${shadowed}`;
   },
 };
