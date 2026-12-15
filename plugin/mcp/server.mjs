@@ -76,7 +76,7 @@ const tools = [
     inputSchema: {
       type: 'object',
       properties: {
-        token: {type: 'string', minLength: 1, description: 'The personal publish token the admin gave the user.'},
+        token: {type: 'string', minLength: 1, description: 'The personal token the user created on the ceylon site at /tokens.html after signing in with Google.'},
         url: {type: 'string', description: `ceylon base URL. Omit for the team server (${DEFAULT_URL}).`},
       },
       required: ['token'],
@@ -105,7 +105,8 @@ async function api(config, method, path, body) {
     try { detail = JSON.parse(text).error ?? detail; } catch {}
     const credential = config.token ? `The token (${config.tokenSource}) was not accepted.` : 'No publish token is configured.';
     const hint = response.status === 401 ? ` ${credential} ${SETUP_HINT}`
-      : response.status === 403 ? ` The server refused this request without a publish token. ${SETUP_HINT}`
+      : response.status === 403 ? ` This token's owner does not have edit access to that board. Publish to a new board ID, which becomes theirs, or ask the board's owner to share it with them as 편집 (edit).`
+      : response.status === 404 && method === 'GET' ? " The board does not exist or is not shared with this token's owner."
       : response.status === 413 ? ' HTML must be at most 2 MiB: inline fewer or smaller assets, or split the screen.' : '';
     throw new ToolError(`ceylon ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`);
   }

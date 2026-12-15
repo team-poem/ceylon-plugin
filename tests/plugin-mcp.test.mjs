@@ -103,6 +103,16 @@ test('tool failures come back as readable tool errors', async t => {
   assert.equal((await mcp.request('resources/list', {})).error.code, -32601);
 });
 
+test('a board without edit access says so instead of blaming the token', async t => {
+  const stub = await stubFigmaClone(() => [403, {error: 'you do not have edit access to board plan'}]);
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 'mine'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const denied = await mcp.call('publish_screen', {board: 'plan', screen: 's', title: 'T', html: '<p>'});
+  assert.equal(denied.isError, true);
+  assert.match(denied.content[0].text, /HTTP 403 you do not have edit access to board plan\. This token's owner does not have edit access to that board\. Publish to a new board ID/);
+  assert.doesNotMatch(denied.content[0].text, /setup/);
+});
+
 test('each setting comes from the environment first, then the config file', async t => {
   const fromFile = await stubFigmaClone(() => [200, []]);
   const fromEnv = await stubFigmaClone(() => [200, []]);
