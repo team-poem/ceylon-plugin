@@ -1,28 +1,29 @@
 #!/usr/bin/env node
-// Zero-dependency stdio MCP server that publishes HTML screens to ceylon boards.
+// Zero-dependency stdio MCP server that publishes HTML screens to resvisa boards.
 import {chmod, mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'ceylon', version: '0.3.0'};
+const SERVER_INFO = {name: 'resvisa', version: '0.4.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
-const DEFAULT_URL = 'https://ceylon.168.107.37.12.sslip.io';
-const CONFIG_PATH = join(homedir(), '.config', 'ceylon', 'config.json');
-// Read-only fallback for tokens saved before the Salon -> Ceylon rename.
-const LEGACY_CONFIG_PATH = join(homedir(), '.config', 'salon', 'config.json');
-const SETUP_HINT = 'Run the ceylon setup skill (/ceylon:setup) to save a valid token.';
+const DEFAULT_URL = 'https://resvisa.168.107.37.12.sslip.io';
+const CONFIG_PATH = join(homedir(), '.config', 'resvisa', 'config.json');
+// Read-only fallbacks for tokens saved under the platform's earlier names.
+const LEGACY_CONFIG_PATHS = ['ceylon', 'salon'].map(name => join(homedir(), '.config', name, 'config.json'));
+const LEGACY_DEFAULT_URLS = ['https://ceylon.168.107.37.12.sslip.io', 'https://salon.168.107.37.12.sslip.io'];
+const SETUP_HINT = 'Run the resvisa setup skill (/resvisa:setup) to save a valid token.';
 
 // Read on every call so a token saved mid-session takes effect without a restart.
 // Each field resolves on its own: environment variable, then config file, then default.
 async function loadConfig() {
   let file = {}, filePath = CONFIG_PATH;
-  for (const path of [CONFIG_PATH, LEGACY_CONFIG_PATH]) {
+  for (const path of [CONFIG_PATH, ...LEGACY_CONFIG_PATHS]) {
     try {
       file = JSON.parse(await readFile(path, 'utf8'));
       filePath = path;
-      if (path === LEGACY_CONFIG_PATH && file?.url === 'https://salon.168.107.37.12.sslip.io') delete file.url;
+      if (path !== CONFIG_PATH && LEGACY_DEFAULT_URLS.includes(file?.url)) delete file.url;
       break;
     } catch (error) {
       if (error.code !== 'ENOENT') throw new ToolError(`Could not read ${path}: ${error.message}. Fix or delete it, then ${SETUP_HINT}`);
@@ -35,15 +36,15 @@ async function loadConfig() {
     if (typeof file[key] === 'string' && file[key]) return [file[key], filePath];
     return [fallback, fallback ? 'default' : 'none'];
   };
-  const [url, urlSource] = pick(['CEYLON_URL', 'SALON_URL'], 'url', DEFAULT_URL);
-  const [token, tokenSource] = pick(['CEYLON_TOKEN', 'SALON_TOKEN'], 'token', '');
+  const [url, urlSource] = pick(['RESVISA_URL', 'CEYLON_URL', 'SALON_URL'], 'url', DEFAULT_URL);
+  const [token, tokenSource] = pick(['RESVISA_TOKEN', 'CEYLON_TOKEN', 'SALON_TOKEN'], 'token', '');
   return {url: url.replace(/\/+$/, ''), urlSource, token, tokenSource, file};
 }
 
 const tools = [
   {
     name: 'publish_screen',
-    description: 'Publish or replace one self-contained HTML screen on a ceylon board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. Returns the board URL to give the user.',
+    description: 'Publish or replace one self-contained HTML screen on a resvisa board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. Returns the board URL to give the user.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -62,22 +63,22 @@ const tools = [
   },
   {
     name: 'list_boards',
-    description: 'List ceylon boards, newest first, with screen counts and authors.',
+    description: 'List resvisa boards, newest first, with screen counts and authors.',
     inputSchema: {type: 'object', properties: {}, additionalProperties: false},
   },
   {
     name: 'get_board',
-    description: 'Show one ceylon board and its screens (ids, titles, sizes, versions).',
+    description: 'Show one resvisa board and its screens (ids, titles, sizes, versions).',
     inputSchema: {type: 'object', properties: {board: {type: 'string', pattern: SLUG}}, required: ['board'], additionalProperties: false},
   },
   {
     name: 'save_config',
-    description: `Check a ceylon publish token against the server and, if it is accepted, save it to ${CONFIG_PATH} (mode 600) so every later session can publish. Nothing is saved when the server rejects the token.`,
+    description: `Check a resvisa publish token against the server and, if it is accepted, save it to ${CONFIG_PATH} (mode 600) so every later session can publish. Nothing is saved when the server rejects the token.`,
     inputSchema: {
       type: 'object',
       properties: {
-        token: {type: 'string', minLength: 1, description: 'The personal token the user created on the ceylon site at /tokens.html after signing in with Google.'},
-        url: {type: 'string', description: `ceylon base URL. Omit for the team server (${DEFAULT_URL}).`},
+        token: {type: 'string', minLength: 1, description: 'The personal token the user created on the resvisa site at /tokens.html after signing in with Google.'},
+        url: {type: 'string', description: `resvisa base URL. Omit for the team server (${DEFAULT_URL}).`},
       },
       required: ['token'],
       additionalProperties: false,
@@ -97,7 +98,7 @@ async function api(config, method, path, body) {
   try {
     response = await fetch(config.url + path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000)});
   } catch (error) {
-    throw new ToolError(`Could not reach ceylon at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
+    throw new ToolError(`Could not reach resvisa at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
   }
   const text = await response.text();
   if (!response.ok) {
@@ -108,7 +109,7 @@ async function api(config, method, path, body) {
       : response.status === 403 ? ` This token's owner does not have edit access to that board. Publish to a new board ID, which becomes theirs, or ask the board's owner to share it with them as 편집 (edit).`
       : response.status === 404 && method === 'GET' ? " The board does not exist or is not shared with this token's owner."
       : response.status === 413 ? ' HTML must be at most 2 MiB: inline fewer or smaller assets, or split the screen.' : '';
-    throw new ToolError(`ceylon ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`);
+    throw new ToolError(`resvisa ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`);
   }
   return text ? JSON.parse(text) : null;
 }
@@ -135,7 +136,7 @@ const handlers = {
   },
   async list_boards(args, config) {
     const boards = await api(config, 'GET', '/api/boards');
-    const header = `ceylon ${config.url}, token from ${config.tokenSource}${config.token ? ' (accepted)' : ': publishing will fail until setup'}.`;
+    const header = `resvisa ${config.url}, token from ${config.tokenSource}${config.token ? ' (accepted)' : ': publishing will fail until setup'}.`;
     if (!boards.length) return `${header}\nNo boards yet.`;
     return [header, ...boards.map(b => `- ${b.id} "${b.title}": ${b.screenCount} screen(s), updated ${b.updatedAt} by ${b.authors.join(', ')}\n  ${boardURL(config, b.id)}`)].join('\n');
   },

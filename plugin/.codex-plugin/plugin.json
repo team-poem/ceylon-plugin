@@ -1,12 +1,12 @@
 {
-  "name": "ceylon",
-  "version": "0.3.0",
-  "description": "Publish the HTML screens your agent builds to a shared ceylon board, live, with no approval step.",
+  "name": "resvisa",
+  "version": "0.4.0",
+  "description": "Publish the HTML screens your agent builds to a shared resvisa board, live, with no approval step.",
   "author": {"name": "team-poem"},
-  "repository": "https://github.com/team-poem/ceylon-plugin",
+  "repository": "https://github.com/team-poem/resvisa-plugin",
   "license": "UNLICENSED",
-  "keywords": ["ceylon", "design", "mcp", "screens"],
+  "keywords": ["resvisa", "design", "mcp", "screens"],
   "mcpServers": {
-    "ceylon": {"command": "node", "cwd": ".", "args": ["./mcp/server.mjs"]}
+    "resvisa": {"command": "node", "cwd": ".", "args": ["./mcp/server.mjs"]}
   }
 }
