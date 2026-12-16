@@ -24,11 +24,11 @@ async function stubFigmaClone(respond) {
   return {requests, url: `http://127.0.0.1:${http.address().port}`, close: () => http.close()};
 }
 
-// Every server gets its own HOME so the developer's real ~/.config/resvisa is never read.
+// Every server gets its own HOME so the developer's real ~/.config/arachne is never read.
 async function startMCP(env, home) {
   home ??= await mkdtemp(join(tmpdir(), 'figma-home-'));
   const base = {...process.env, HOME: home};
-  for (const name of ['RESVISA_URL', 'RESVISA_TOKEN', 'CEYLON_URL', 'CEYLON_TOKEN', 'SALON_URL', 'SALON_TOKEN']) delete base[name];
+  for (const name of ['ARACHNE_URL', 'ARACHNE_TOKEN', 'RESVISA_URL', 'RESVISA_TOKEN', 'CEYLON_URL', 'CEYLON_TOKEN', 'SALON_URL', 'SALON_TOKEN']) delete base[name];
   const child = spawn(process.execPath, [serverPath], {env: {...base, ...env}, stdio: ['pipe', 'pipe', 'inherit']});
   const pending = new Map();
   createInterface({input: child.stdout}).on('line', line => {
@@ -48,20 +48,20 @@ async function startMCP(env, home) {
 }
 
 async function writeConfig(home, config) {
-  await mkdir(join(home, '.config', 'resvisa'), {recursive: true});
-  await writeFile(join(home, '.config', 'resvisa', 'config.json'), JSON.stringify(config));
+  await mkdir(join(home, '.config', 'arachne'), {recursive: true});
+  await writeFile(join(home, '.config', 'arachne', 'config.json'), JSON.stringify(config));
 }
 
 test('the MCP server lists its tools and publishes a screen with the bearer token', async t => {
   const stub = await stubFigmaClone(req => [200, req.method === 'PUT'
     ? {board: 'checkout', screenId: 'login', title: 'Login', width: 390, height: 844, version: 3, author: 'kangmin'}
     : []]);
-  const mcp = await startMCP({RESVISA_URL: stub.url + '/', RESVISA_TOKEN: 'secret-token'});
+  const mcp = await startMCP({ARACHNE_URL: stub.url + '/', ARACHNE_TOKEN: 'secret-token'});
   t.after(() => { mcp.close(); stub.close(); });
 
   const init = await mcp.request('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '0'}});
   assert.equal(init.result.protocolVersion, '2025-06-18');
-  assert.equal(init.result.serverInfo.name, 'resvisa');
+  assert.equal(init.result.serverInfo.name, 'arachne');
   mcp.notify('notifications/initialized');
   assert.deepEqual((await mcp.request('ping')).result, {});
 
@@ -86,12 +86,12 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
 
 test('tool failures come back as readable tool errors', async t => {
   const stub = await stubFigmaClone(() => [401, {error: 'invalid agent token'}]);
-  const mcp = await startMCP({RESVISA_URL: stub.url, RESVISA_TOKEN: 'wrong'});
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'wrong'});
   t.after(() => { mcp.close(); stub.close(); });
 
   const denied = await mcp.request('tools/call', {name: 'publish_screen', arguments: {board: 'b', screen: 's', title: 'T', html: '<p>'}});
   assert.equal(denied.result.isError, true);
-  assert.match(denied.result.content[0].text, /HTTP 401 invalid agent token\. The token \(env RESVISA_TOKEN\) was not accepted\. Run the resvisa setup skill \(\/resvisa:setup\)/);
+  assert.match(denied.result.content[0].text, /HTTP 401 invalid agent token\. The token \(env ARACHNE_TOKEN\) was not accepted\. Run the arachne setup skill \(\/arachne:setup\)/);
 
   const badSlug = await mcp.request('tools/call', {name: 'publish_screen', arguments: {board: 'Bad Board', screen: 's', title: 'T', html: '<p>'}});
   assert.match(badSlug.result.content[0].text, /board must be a lowercase slug/);
@@ -105,7 +105,7 @@ test('tool failures come back as readable tool errors', async t => {
 
 test('a board without edit access says so instead of blaming the token', async t => {
   const stub = await stubFigmaClone(() => [403, {error: 'you do not have edit access to board plan'}]);
-  const mcp = await startMCP({RESVISA_URL: stub.url, RESVISA_TOKEN: 'mine'});
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'mine'});
   t.after(() => { mcp.close(); stub.close(); });
   const denied = await mcp.call('publish_screen', {board: 'plan', screen: 's', title: 'T', html: '<p>'});
   assert.equal(denied.isError, true);
@@ -125,19 +125,19 @@ test('each setting comes from the environment first, then the config file', asyn
   assert.match((await fileOnly.call('list_boards', {})).content[0].text, /token from .*config\.json \(accepted\)/);
   assert.equal(fromFile.requests.at(-1).auth, 'Bearer file-token');
 
-  const envURL = await startMCP({RESVISA_URL: fromEnv.url}, home);
+  const envURL = await startMCP({ARACHNE_URL: fromEnv.url}, home);
   t.after(() => envURL.close());
   await envURL.call('list_boards', {});
   assert.equal(fromEnv.requests.at(-1).auth, 'Bearer file-token', 'the token still comes from the file');
 
-  const envBoth = await startMCP({RESVISA_URL: fromEnv.url, RESVISA_TOKEN: 'env-token'}, home);
+  const envBoth = await startMCP({ARACHNE_URL: fromEnv.url, ARACHNE_TOKEN: 'env-token'}, home);
   t.after(() => envBoth.close());
   await envBoth.call('list_boards', {});
   assert.equal(fromEnv.requests.at(-1).auth, 'Bearer env-token');
   assert.equal(fromFile.requests.length, 1);
 });
 
-for (const legacyName of ['ceylon', 'salon']) {
+for (const legacyName of ['resvisa', 'ceylon', 'salon']) {
   test(`a setup saved under the ${legacyName} name keeps working until the token is saved again`, async t => {
     const stub = await stubFigmaClone(() => [200, []]);
     t.after(() => stub.close());
@@ -145,12 +145,12 @@ for (const legacyName of ['ceylon', 'salon']) {
     await mkdir(join(home, '.config', legacyName), {recursive: true});
     await writeFile(join(home, '.config', legacyName, 'config.json'), JSON.stringify({url: `https://${legacyName}.168.107.37.12.sslip.io`, token: 'old-token'}));
 
-    const legacy = await startMCP({RESVISA_URL: stub.url}, home);
+    const legacy = await startMCP({ARACHNE_URL: stub.url}, home);
     t.after(() => legacy.close());
     assert.match((await legacy.call('list_boards', {})).content[0].text, new RegExp(`token from .*${legacyName}/config\\.json \\(accepted\\)`));
     assert.equal(stub.requests.at(-1).auth, 'Bearer old-token');
-    assert.match((await legacy.call('save_config', {token: 'old-token'})).content[0].text, /saved to .*resvisa\/config\.json/);
-    assert.deepEqual(JSON.parse(await readFile(join(home, '.config', 'resvisa', 'config.json'), 'utf8')), {token: 'old-token'}, 'the old default host is not carried over');
+    assert.match((await legacy.call('save_config', {token: 'old-token'})).content[0].text, /saved to .*arachne\/config\.json/);
+    assert.deepEqual(JSON.parse(await readFile(join(home, '.config', 'arachne', 'config.json'), 'utf8')), {token: 'old-token'}, 'the old default host is not carried over');
 
     const env = legacyName.toUpperCase();
     const legacyEnv = await startMCP({[`${env}_URL`]: stub.url, [`${env}_TOKEN`]: 'env-token'});
@@ -164,7 +164,7 @@ test('without env or config the server targets the team server with no token', a
   const mcp = await startMCP({});
   t.after(() => mcp.close());
   const tool = (await mcp.request('tools/list', {})).result.tools.find(tool => tool.name === 'save_config');
-  assert.match(tool.inputSchema.properties.url.description, /https:\/\/resvisa\.168\.107\.37\.12\.sslip\.io/);
+  assert.match(tool.inputSchema.properties.url.description, /https:\/\/arachne\.168\.107\.37\.12\.sslip\.io/);
   await writeConfig(mcp.home, 'oops');
   assert.match((await mcp.call('list_boards', {})).content[0].text, /must hold a JSON object/);
 });
@@ -172,9 +172,9 @@ test('without env or config the server targets the team server with no token', a
 test('save_config stores only a token the server accepts, mode 600, used without a restart', async t => {
   const boards = [{id: 'b', title: 'B', screenCount: 1, updatedAt: 'now', authors: ['kangmin']}];
   const stub = await stubFigmaClone(req => [undefined, 'Bearer good'].includes(req.headers.authorization) ? [200, boards] : [401, {error: 'invalid agent token'}]);
-  const mcp = await startMCP({RESVISA_URL: stub.url});
+  const mcp = await startMCP({ARACHNE_URL: stub.url});
   t.after(() => { mcp.close(); stub.close(); });
-  const configPath = join(mcp.home, '.config', 'resvisa', 'config.json');
+  const configPath = join(mcp.home, '.config', 'arachne', 'config.json');
 
   const rejected = await mcp.call('save_config', {token: 'bad'});
   assert.equal(rejected.isError, true);

@@ -1,9 +1,9 @@
 {
-  "name": "resvisa",
-  "version": "0.4.0",
-  "description": "Publish the HTML screens your agent builds to a shared resvisa board, live, with no approval step.",
+  "name": "arachne",
+  "version": "0.5.0",
+  "description": "Publish the HTML screens your agent builds to a shared arachne board, live, with no approval step.",
   "author": {"name": "team-poem"},
-  "repository": "https://github.com/team-poem/resvisa-plugin",
+  "repository": "https://github.com/team-poem/arachne-plugin",
   "license": "UNLICENSED",
-  "keywords": ["resvisa", "design", "mcp", "screens"]
+  "keywords": ["arachne", "design", "mcp", "screens"]
 }
