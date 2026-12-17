@@ -73,7 +73,7 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
   await writeFile(file, '<!doctype html><h1>Login</h1>');
   const published = await mcp.request('tools/call', {name: 'publish_screen', arguments: {board: 'checkout', screen: 'login', title: 'Login', path: file, boardTitle: 'Checkout', width: 390, height: 844}});
   assert.equal(published.result.isError, undefined);
-  assert.match(published.result.content[0].text, new RegExp(`Board: ${stub.url}/board\\.html\\?b=checkout`));
+  assert.match(published.result.content[0].text, new RegExp(`Board: ${stub.url}/\\?board=checkout`));
   assert.match(published.result.content[0].text, /v3/);
   assert.deepEqual(stub.requests.at(-1), {
     method: 'PUT', url: '/api/boards/checkout/screens/login', auth: 'Bearer secret-token', type: 'application/json',

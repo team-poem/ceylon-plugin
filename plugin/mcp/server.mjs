@@ -5,7 +5,7 @@ import {homedir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'arachne', version: '0.5.0'};
+const SERVER_INFO = {name: 'arachne', version: '0.6.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
 const DEFAULT_URL = 'https://arachne.168.107.37.12.sslip.io';
@@ -88,7 +88,7 @@ const tools = [
 
 class ToolError extends Error {}
 
-const boardURL = (config, board) => `${config.url}/board.html?b=${encodeURIComponent(board)}`;
+const boardURL = (config, board) => `${config.url}/?board=${encodeURIComponent(board)}`;
 
 async function api(config, method, path, body) {
   const headers = {Accept: 'application/json'};
