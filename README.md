@@ -42,6 +42,8 @@ https://arachne.168.107.37.12.sslip.io 에 Google 계정으로 로그인하고, 
 
 `./.arachne/`이 git에 들어가지 않게 하려면 `.gitignore`에 추가합니다.
 
+Excalidraw 그림도 같은 방식으로 올라갑니다. "볼트의 `Drawing 2026-10-18 21.00.27.excalidraw.md` 올려 줘"라고 하면 에이전트가 `publish_drawing`으로 올리고 그림 링크를 줍니다. Obsidian이 압축해 저장한 그림과 붙여 넣은 이미지도 볼트에서 찾아 함께 올립니다. 그림을 고친 뒤 다시 올리면 열어 둔 사람의 화면도 바로 바뀝니다. 브라우저에서 고친 내용은 덮어쓰이니, 지금 고치고 있는 파일에서 올립니다.
+
 ## 승인 창 없이 올리기 (Claude Code)
 
 `~/.claude/settings.json`:
@@ -49,6 +51,7 @@ https://arachne.168.107.37.12.sslip.io 에 Google 계정으로 로그인하고, 
 ```json
 {"permissions": {"allow": [
   "mcp__plugin_arachne_arachne__publish_screen",
+  "mcp__plugin_arachne_arachne__publish_drawing",
   "mcp__plugin_arachne_arachne__list_boards",
   "mcp__plugin_arachne_arachne__get_board"
 ]}}
@@ -75,7 +78,7 @@ claude plugin install arachne@team-poem
 
 ## 참고
 
-- 구성: `mcp/server.mjs`(의존성 없는 stdio MCP 서버, Node 18 이상, 도구 `publish_screen`·`list_boards`·`get_board`·`save_config`), `skills/mode`(작업 절차), `skills/publish`(화면 하나를 올리는 규칙), `skills/setup`(토큰 저장).
+- 구성: `mcp/server.mjs`(의존성 없는 stdio MCP 서버, Node 18 이상, 도구 `publish_screen`·`publish_drawing`·`list_boards`·`get_board`·`save_config`), `skills/mode`(작업 절차), `skills/publish`(화면 하나를 올리는 규칙), `skills/setup`(토큰 저장).
 - 설정 우선순위: 환경 변수 `ARACHNE_URL`·`ARACHNE_TOKEN`, 그다음 `~/.config/arachne/config.json`, 그다음 기본 URL(팀 서버). 로컬 서버(`npm start`)에 붙일 때는 `ARACHNE_URL=http://127.0.0.1:4173`으로 띄웁니다.
 - 업데이트: `claude plugin marketplace update team-poem && claude plugin update arachne@team-poem`.
 - HTML은 화면당 2 MiB까지입니다. 같은 보드·화면 id로 다시 올리면 그 프레임이 바뀌고 버전이 오릅니다. 내용이 같으면 아무것도 바뀌지 않습니다.
