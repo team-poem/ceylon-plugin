@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Zero-dependency stdio MCP server that publishes HTML screens to arachne boards.
+// Zero-dependency stdio MCP server that publishes HTML screens and Excalidraw drawings to arachne.
+import {DrawingError, readDrawing} from './drawing.mjs';
 import {chmod, mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'arachne', version: '0.6.0'};
+const SERVER_INFO = {name: 'arachne', version: '0.7.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
 const DEFAULT_URL = 'https://arachne.168.107.37.12.sslip.io';
@@ -62,6 +63,20 @@ const tools = [
     },
   },
   {
+    name: 'publish_drawing',
+    description: 'Publish or replace an Excalidraw drawing on arachne from a local .excalidraw, .excalidraw.md (Obsidian) or .excalidraw.json file. Open viewers update live. Re-publishing the same drawing id after the file changes replaces it in place. Images pasted in Obsidian are found in the drawing\'s vault. Returns the drawing URL to give the user.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        drawing: {type: 'string', pattern: SLUG, description: 'Stable drawing id, e.g. "petra-brainstorm". Reuse it to update the drawing.'},
+        path: {type: 'string', description: 'Local drawing file. Absolute paths are safest.'},
+        title: {type: 'string', description: 'Optional title; defaults to the file name without its extension.'},
+      },
+      required: ['drawing', 'path'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'list_boards',
     description: 'List arachne boards, newest first, with screen counts and authors.',
     inputSchema: {type: 'object', properties: {}, additionalProperties: false},
@@ -90,8 +105,8 @@ class ToolError extends Error {}
 
 const boardURL = (config, board) => `${config.url}/?board=${encodeURIComponent(board)}`;
 
-async function api(config, method, path, body) {
-  const headers = {Accept: 'application/json'};
+async function api(config, method, path, body, extra = {}) {
+  const headers = {Accept: 'application/json', ...extra};
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
@@ -106,10 +121,10 @@ async function api(config, method, path, body) {
     try { detail = JSON.parse(text).error ?? detail; } catch {}
     const credential = config.token ? `The token (${config.tokenSource}) was not accepted.` : 'No publish token is configured.';
     const hint = response.status === 401 ? ` ${credential} ${SETUP_HINT}`
-      : response.status === 403 ? ` This token's owner does not have edit access to that board. Publish to a new board ID, which becomes theirs, or ask the board's owner to share it with them as 편집 (edit).`
-      : response.status === 404 && method === 'GET' ? " The board does not exist or is not shared with this token's owner."
-      : response.status === 413 ? ' HTML must be at most 2 MiB: inline fewer or smaller assets, or split the screen.' : '';
-    throw new ToolError(`arachne ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`);
+      : response.status === 403 ? ` This token's owner does not have edit access to it. Publish to a new ID, which becomes theirs, or ask its owner to share it with them as 편집 (edit).`
+      : response.status === 404 && method === 'GET' ? " It does not exist or is not shared with this token's owner."
+      : response.status === 413 ? ' The upload is too large: HTML must be at most 2 MiB, a drawing with its images 16 MiB.' : '';
+    throw Object.assign(new ToolError(`arachne ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`), {status: response.status});
   }
   return text ? JSON.parse(text) : null;
 }
@@ -133,6 +148,27 @@ const handlers = {
     const meta = await api(config, 'PUT', `/api/boards/${board}/screens/${screen}`, body);
     const url = boardURL(config, board);
     return `Published "${meta.title}" as ${board}/${screen} v${meta.version} (${meta.width}x${meta.height}, author ${meta.author}).\nBoard: ${url}\nThis screen: ${url}&s=${encodeURIComponent(screen)}`;
+  },
+  async publish_drawing(args, config) {
+    const drawing = id(args.drawing, 'drawing');
+    let read;
+    try { read = await readDrawing(resolve(String(args.path ?? ''))); } catch (error) {
+      if (error instanceof DrawingError) throw new ToolError(error.message);
+      throw error;
+    }
+    const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : read.title;
+    const path = `/api/drawings/${drawing}`;
+    const current = await api(config, 'GET', path).catch(error => {
+      if (error.status === 404) return {revision: 0};
+      throw error;
+    });
+    const saved = await api(config, 'PUT', path, {title, scene: read.scene}, {'If-Match': `"${current.revision}"`});
+    const notes = [
+      read.missing.length && `Images not found, shown empty: ${read.missing.join(', ')}.`,
+      read.omitted && `${read.omitted} element(s) arachne cannot show were left out.`,
+    ].filter(Boolean);
+    return [`Published "${saved.title}" as drawing ${drawing} v${saved.revision} (${read.scene.elements.length} elements, ${Object.keys(read.scene.files).length} image(s)).`,
+      `Drawing: ${config.url}/drawing.html?drawing=${encodeURIComponent(drawing)}`, ...notes].join('\n');
   },
   async list_boards(args, config) {
     const boards = await api(config, 'GET', '/api/boards');
@@ -167,7 +203,7 @@ async function handle(message) {
     case 'initialize': {
       const requested = message.params?.protocolVersion;
       return {protocolVersion: PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0], capabilities: {tools: {listChanged: false}}, serverInfo: SERVER_INFO,
-        instructions: 'Publish every web screen you create or change with publish_screen, using stable board and screen ids, then share the returned board URL.'};
+        instructions: 'Publish every web screen you create or change with publish_screen, and every Excalidraw drawing with publish_drawing, using stable ids, then share the returned URL.'};
     }
     case 'ping': return {};
     case 'tools/list': return {tools};

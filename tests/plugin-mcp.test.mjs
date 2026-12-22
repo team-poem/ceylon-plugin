@@ -15,7 +15,7 @@ async function stubFigmaClone(respond) {
   const http = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    requests.push({method: req.method, url: req.url, auth: req.headers.authorization, type: req.headers['content-type'], body: body ? JSON.parse(body) : null});
+    requests.push({method: req.method, url: req.url, auth: req.headers.authorization, ifMatch: req.headers['if-match'], type: req.headers['content-type'], body: body ? JSON.parse(body) : null});
     const [status, payload] = respond(req);
     res.writeHead(status, {'Content-Type': 'application/json'}).end(JSON.stringify(payload));
   });
@@ -66,7 +66,7 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
   assert.deepEqual((await mcp.request('ping')).result, {});
 
   const list = await mcp.request('tools/list', {});
-  assert.deepEqual(list.result.tools.map(tool => tool.name), ['publish_screen', 'list_boards', 'get_board', 'save_config']);
+  assert.deepEqual(list.result.tools.map(tool => tool.name), ['publish_screen', 'publish_drawing', 'list_boards', 'get_board', 'save_config']);
 
   const dir = await mkdtemp(join(tmpdir(), 'figma-mcp-'));
   const file = join(dir, 'login.html');
@@ -76,7 +76,7 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
   assert.match(published.result.content[0].text, new RegExp(`Board: ${stub.url}/\\?board=checkout`));
   assert.match(published.result.content[0].text, /v3/);
   assert.deepEqual(stub.requests.at(-1), {
-    method: 'PUT', url: '/api/boards/checkout/screens/login', auth: 'Bearer secret-token', type: 'application/json',
+    method: 'PUT', url: '/api/boards/checkout/screens/login', auth: 'Bearer secret-token', ifMatch: undefined, type: 'application/json',
     body: {title: 'Login', html: '<!doctype html><h1>Login</h1>', boardTitle: 'Checkout', width: 390, height: 844},
   });
 
@@ -109,7 +109,7 @@ test('a board without edit access says so instead of blaming the token', async t
   t.after(() => { mcp.close(); stub.close(); });
   const denied = await mcp.call('publish_screen', {board: 'plan', screen: 's', title: 'T', html: '<p>'});
   assert.equal(denied.isError, true);
-  assert.match(denied.content[0].text, /HTTP 403 you do not have edit access to board plan\. This token's owner does not have edit access to that board\. Publish to a new board ID/);
+  assert.match(denied.content[0].text, /HTTP 403 you do not have edit access to board plan\. This token's owner does not have edit access to it\. Publish to a new ID/);
   assert.doesNotMatch(denied.content[0].text, /setup/);
 });
 
@@ -202,4 +202,63 @@ test('the Claude and Codex manifests and the server agree on name and version', 
   t.after(() => mcp.close());
   const init = await mcp.request('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '0'}});
   assert.equal(init.result.serverInfo.version, claude.version);
+});
+
+// Obsidian Excalidraw's compressed-json for a scene with Korean text, an emoji, a pasted image,
+// an embeddable arachne cannot show and a deleted element. Made with lz-string's compressToBase64.
+const compressedScene = 'N4IgLgngDgpiBcIYA8DGBDANgSwCYCd0B3EAGhADcZ8BnbAewDsEAmcmTGAWxkbBoQBtUHgTgAjGXDQ4iMCjBT5yRYkASo4FVGgAQFi2RgHMtgXg3ApTtTkCAAzkI18kTxgAFggAcNkM5jYDz1SxWAL6kIrhi2JLkkLARXOgGcOQAZticAJLhiMlRIJbwnnbwACyejrguCOKe3r7+VcGhIKKIyLkxskhcAEYwuLjo3ZwW9iBFZU6u8OLktX6q4iFhYrjtMmL4MKhg6IbD5PmFo+WV07M+81Xk2DQAIhww8llg+ACuMEEAuuToUFAAyjt5AhQC5uJ0BvgANZSCjYGBEABC6FQUIM+Hor0YuAAwvRMPR8GIAMTiFgAZmKAFYAGwgEIgVKcATwYBBIJAA==';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL9GtQAAAABJRU5ErkJggg==', 'base64');
+
+test('publish_drawing reads an Obsidian drawing with its vault image and replaces it by revision', async t => {
+  let revision = 0;
+  const stub = await stubFigmaClone(req => {
+    if (req.method === 'GET') return revision ? [200, {id: 'petra', title: 'Plan', revision}] : [404, {error: 'drawing not found'}];
+    revision++;
+    return [200, {id: 'petra', title: 'Plan', revision}];
+  });
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  t.after(() => { mcp.close(); stub.close(); });
+  // The image sits in the outer vault, past a nested .obsidian folder, as in a real vault.
+  const vault = await mkdtemp(join(tmpdir(), 'vault-'));
+  await mkdir(join(vault, '.obsidian'));
+  await mkdir(join(vault, 'notes', '.obsidian'), {recursive: true});
+  await writeFile(join(vault, 'Pasted Image 1.png'), png);
+  const file = join(vault, 'notes', 'Plan.excalidraw.md');
+  await writeFile(file, `---\nexcalidraw-plugin: parsed\n---\n# Excalidraw Data\n## Embedded Files\nf1: [[Pasted Image 1.png]]\n\n%%\n## Drawing\n\`\`\`compressed-json\n${compressedScene.match(/.{1,64}/g).join('\n')}\n\`\`\`\n%%\n`);
+
+  const first = await mcp.call('publish_drawing', {drawing: 'petra', path: file});
+  assert.equal(first.isError, undefined, first.content[0].text);
+  assert.match(first.content[0].text, /drawing petra v1 \(2 elements, 1 image\(s\)\)/);
+  assert.ok(first.content[0].text.includes(`${stub.url}/drawing.html?drawing=petra`));
+  assert.match(first.content[0].text, /1 element\(s\) arachne cannot show were left out/);
+  const [get, put] = stub.requests;
+  assert.deepEqual([get.method, get.url, put.method, put.url, put.auth], ['GET', '/api/drawings/petra', 'PUT', '/api/drawings/petra', 'Bearer secret-token']);
+  assert.equal(put.ifMatch, '"0"');
+  assert.equal(put.body.title, 'Plan');
+  assert.deepEqual(put.body.scene.elements.map(e => e.id), ['t1', 'i1']);
+  assert.equal(put.body.scene.elements[0].text, '안녕 drawing 💥');
+  assert.deepEqual(put.body.scene.appState, {theme: 'dark', viewBackgroundColor: '#123456'});
+  assert.equal(put.body.scene.files.f1.dataURL, 'data:image/png;base64,' + png.toString('base64'));
+
+  const again = await mcp.call('publish_drawing', {drawing: 'petra', path: file, title: 'Renamed'});
+  assert.match(again.content[0].text, /v2/);
+  assert.equal(stub.requests[3].ifMatch, '"1"');
+  assert.equal(stub.requests[3].body.title, 'Renamed');
+});
+
+test('publish_drawing names the images it could not find and rejects files that are not drawings', async t => {
+  const stub = await stubFigmaClone(req => req.method === 'GET' ? [404, {error: 'drawing not found'}] : [200, {id: 'd', title: 'Lost', revision: 1}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const dir = await mkdtemp(join(tmpdir(), 'drawing-'));
+  const scene = {type: 'excalidraw', elements: [{id: 'i1', type: 'image', fileId: 'f1', x: 0, y: 0, width: 1, height: 1}]};
+  await writeFile(join(dir, 'Lost.excalidraw.md'), '## Embedded Files\nf1: [[gone.png]]\n\n## Drawing\n```json\n' + JSON.stringify(scene) + '\n```\n');
+  const lost = await mcp.call('publish_drawing', {drawing: 'd', path: join(dir, 'Lost.excalidraw.md')});
+  assert.match(lost.content[0].text, /Images not found, shown empty: gone\.png\./);
+
+  await writeFile(join(dir, 'page.html'), '<p>');
+  const html = await mcp.call('publish_drawing', {drawing: 'd', path: join(dir, 'page.html')});
+  assert.equal(html.isError, true);
+  assert.match(html.content[0].text, /is not an Excalidraw drawing/);
+  assert.equal(stub.requests.length, 2, 'a file that is not a drawing never reaches the server');
 });

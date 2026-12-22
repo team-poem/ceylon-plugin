@@ -1,6 +1,6 @@
 ---
 name: publish
-description: Publish every web screen you create or change to the team's arachne board so teammates see it live. Use whenever this conversation produces or edits a UI screen, page, mockup, or HTML prototype, and when the user says "arachne", "board", "publish the screen", or "보드에 올려줘".
+description: Publish every web screen and Excalidraw drawing you create or change to the team's arachne board so teammates see it live. Use whenever this conversation produces or edits a UI screen, page, mockup, HTML prototype, or .excalidraw / .excalidraw.md drawing, and when the user says "arachne", "board", "publish the screen", "보드에 올려줘", or "그림 올려줘".
 ---
 
 # Publish screens to arachne
@@ -24,12 +24,22 @@ Whenever you create a web screen or change one in this conversation, publish it 
 
 Republishing identical content is a no-op, so retrying is safe.
 
+## Excalidraw drawings
+
+A drawing is its own item on arachne, listed under 내 보드 with an Excalidraw badge, not a frame on a board. Publish a drawing file whenever you create or change one, the same way as a screen.
+
+1. Pick a `drawing` id once and keep it, a slug like the others, e.g. `petra-brainstorm`.
+2. Call `publish_drawing` with `drawing` and `path`, the absolute path of a `.excalidraw`, `.excalidraw.json`, or Obsidian `.excalidraw.md` file. `title` is optional and defaults to the file name. Obsidian's compressed drawings and pasted images (`[[Pasted Image ….png]]`) are read from the drawing's vault, so pass only the drawing file.
+3. Give the user the drawing link from the result. Anyone with the drawing open sees the new version without reloading. The result names images it could not find and elements arachne cannot show, such as embeds; tell the user about them.
+
+A publish replaces the drawing with the file's contents, including edits someone made in the browser since. Publish from the file the user is editing, not from an old copy.
+
 ## Tool names
 
-The MCP tools are `publish_screen`, `list_boards`, `get_board`, and `save_config`. Claude Code names them `mcp__plugin_arachne_arachne__<tool>` when this plugin is installed, and `mcp__arachne__<tool>` when the server was added by hand with `claude mcp add arachne ...`.
+The MCP tools are `publish_screen`, `publish_drawing`, `list_boards`, `get_board`, and `save_config`. Claude Code names them `mcp__plugin_arachne_arachne__<tool>` when this plugin is installed, and `mcp__arachne__<tool>` when the server was added by hand with `claude mcp add arachne ...`.
 
 To publish without a permission prompt in Claude Code, the user adds this to `permissions.allow` in `~/.claude/settings.json`:
 
 ```json
-{"permissions": {"allow": ["mcp__plugin_arachne_arachne__publish_screen", "mcp__plugin_arachne_arachne__list_boards", "mcp__plugin_arachne_arachne__get_board"]}}
+{"permissions": {"allow": ["mcp__plugin_arachne_arachne__publish_screen", "mcp__plugin_arachne_arachne__publish_drawing", "mcp__plugin_arachne_arachne__list_boards", "mcp__plugin_arachne_arachne__get_board"]}}
 ```
