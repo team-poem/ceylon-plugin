@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'arachne', version: '0.7.0'};
+const SERVER_INFO = {name: 'arachne', version: '0.8.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
 const DEFAULT_URL = 'https://arachne.168.107.37.12.sslip.io';
@@ -42,23 +42,67 @@ async function loadConfig() {
   return {url: url.replace(/\/+$/, ''), urlSource, token, tokenSource, file};
 }
 
+// Where a screen goes on its board. The server owns order and numbers (01, 03, 03-1).
+const PLACE = {
+  type: 'object',
+  description: 'Where the screen goes: exactly one of {"after": screenId}, {"before": screenId}, {"row": "new"} or {"at": "end"}. Required for a new screen id; on an existing id it moves the screen.',
+  properties: {
+    after: {type: 'string', pattern: SLUG, description: 'Put it right after this screen, in its row.'},
+    before: {type: 'string', pattern: SLUG, description: 'Put it right before this screen, in its row.'},
+    row: {type: 'string', enum: ['new'], description: 'Start a new row below every screen.'},
+    at: {type: 'string', enum: ['end'], description: 'After the last screen of the last row.'},
+  },
+  additionalProperties: false,
+  minProperties: 1,
+  maxProperties: 1,
+};
+const SUB = {type: 'boolean', description: 'true for a sub-screen numbered under the main screen before it, like 03-1; false for a main screen.'};
+
 const tools = [
   {
     name: 'publish_screen',
-    description: 'Publish or replace one self-contained HTML screen on a arachne board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. Returns the board URL to give the user.',
+    description: 'Publish or replace one self-contained HTML screen on a arachne board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. A new screen id needs place; check get_board first and reuse an id to change a screen that exists. Numbers come from position and sub, so never type one into the title. Returns the board URL to give the user.',
     inputSchema: {
       type: 'object',
       properties: {
         board: {type: 'string', pattern: SLUG, description: 'Stable board id for this unit of work, e.g. "checkout-redesign".'},
         screen: {type: 'string', pattern: SLUG, description: 'Stable screen id within the board, e.g. "login". Reuse it to update the screen.'},
-        title: {type: 'string', description: 'Human title shown above the frame.'},
+        title: {type: 'string', description: 'Human title shown above the frame, without a number: the board shows "03-1 · title" from the screen\'s place.'},
         html: {type: 'string', description: 'Full self-contained HTML document (inline CSS/JS). Provide html or path.'},
         path: {type: 'string', description: 'Local HTML file to read instead of html. Absolute paths are safest.'},
         boardTitle: {type: 'string', description: 'Optional board title; sets or renames the board.'},
         width: {type: 'integer', minimum: 100, maximum: 8000, description: 'Frame width in px (default 1440).'},
         height: {type: 'integer', minimum: 100, maximum: 8000, description: 'Frame height in px (default 1024).'},
+        place: PLACE,
+        sub: SUB,
       },
       required: ['board', 'screen', 'title'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'move_screen',
+    description: 'Reorder, re-mark or rename a screen that is on the board, without its HTML: "03-3이랑 03-2 순서 바꿔", "맨 마지막에 둬", "이건 03의 하위 화면". The server moves the frame on the canvas and renumbers every screen. Returns the board order.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        board: {type: 'string', pattern: SLUG},
+        screen: {type: 'string', pattern: SLUG},
+        place: PLACE,
+        sub: SUB,
+        title: {type: 'string', description: 'New title, without a number.'},
+      },
+      required: ['board', 'screen'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'delete_screen',
+    description: 'Delete a screen from a board. The frames after it close the gap and the numbers after it drop by one. Returns the board order.',
+    inputSchema: {
+      type: 'object',
+      properties: {board: {type: 'string', pattern: SLUG}, screen: {type: 'string', pattern: SLUG}},
+      required: ['board', 'screen'],
       additionalProperties: false,
     },
   },
@@ -83,7 +127,7 @@ const tools = [
   },
   {
     name: 'get_board',
-    description: 'Show one arachne board and its screens (ids, titles, sizes, versions).',
+    description: 'Show one arachne board and its screens in board order, one per line as "number screenId title", with size and version.',
     inputSchema: {type: 'object', properties: {board: {type: 'string', pattern: SLUG}}, required: ['board'], additionalProperties: false},
   },
   {
@@ -103,10 +147,22 @@ const tools = [
 
 class ToolError extends Error {}
 
+const UPDATE_COMMAND = 'claude plugin marketplace update team-poem && claude plugin update arachne@team-poem';
+let newerPlugin = '';
+
+const olderThan = (a, b) => {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < y.length; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+};
+
+const updateNotice = text => !newerPlugin || text.includes(UPDATE_COMMAND) ? text
+  : `${text}\n\nThis arachne plugin (${SERVER_INFO.version}) is out of date; the server expects ${newerPlugin}. Tell the user, in their language: "arachne 플러그인을 ${newerPlugin}로 업데이트해 주세요. 터미널에서 \`${UPDATE_COMMAND}\` 를 실행하고 Claude Code를 다시 시작하면 됩니다."`;
+
 const boardURL = (config, board) => `${config.url}/?board=${encodeURIComponent(board)}`;
 
 async function api(config, method, path, body, extra = {}) {
-  const headers = {Accept: 'application/json', ...extra};
+  const headers = {Accept: 'application/json', 'X-Arachne-Plugin': SERVER_INFO.version, ...extra};
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
@@ -115,6 +171,8 @@ async function api(config, method, path, body, extra = {}) {
   } catch (error) {
     throw new ToolError(`Could not reach arachne at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
   }
+  const latest = response.headers.get('X-Arachne-Plugin-Latest');
+  if (latest && olderThan(SERVER_INFO.version, latest)) newerPlugin = latest;
   const text = await response.text();
   if (!response.ok) {
     let detail = text.trim();
@@ -123,11 +181,20 @@ async function api(config, method, path, body, extra = {}) {
     const hint = response.status === 401 ? ` ${credential} ${SETUP_HINT}`
       : response.status === 403 ? ` This token's owner does not have edit access to it. Publish to a new ID, which becomes theirs, or ask its owner to share it with them as 편집 (edit).`
       : response.status === 404 && method === 'GET' ? " It does not exist or is not shared with this token's owner."
-      : response.status === 413 ? ' The upload is too large: HTML must be at most 2 MiB, a drawing with its images 16 MiB.' : '';
+      : response.status === 413 ? ' The upload is too large: HTML must be at most 2 MiB, a drawing with its images 16 MiB.'
+      : response.status === 400 && /unknown field "(place|sub)"/.test(detail) ? ' This arachne server is older than screen placement; publish without place and sub.'
+      : response.status === 405 || (response.status === 404 && method === 'PATCH') ? ' This arachne server is older than move_screen.' : '';
     throw Object.assign(new ToolError(`arachne ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`), {status: response.status});
   }
   return text ? JSON.parse(text) : null;
 }
+
+// One screen per line in board order, "number screenId title" first, so an
+// agent finds "17번" and the id to republish or move.
+const screenLines = board => board.screens.length
+  ? board.screens.map(s => `${s.number ?? '-'} ${s.screenId} ${s.title}  (${s.width}x${s.height} v${s.version} by ${s.author} at ${s.updatedAt})`).join('\n')
+  : 'No screens yet.';
+const order = async (config, board) => `Screens in order (number screenId title):\n${screenLines(await api(config, 'GET', `/api/boards/${board}`))}`;
 
 const id = (value, name) => {
   if (typeof value !== 'string' || !new RegExp(SLUG).test(value)) throw new ToolError(`${name} must be a lowercase slug matching ${SLUG}, got ${JSON.stringify(value)}.`);
@@ -144,10 +211,25 @@ const handlers = {
       try { html = await readFile(file, 'utf8'); } catch (error) { throw new ToolError(`Could not read ${file}: ${error.code ?? error.message}.`); }
     }
     const body = {title: args.title, html};
-    for (const key of ['boardTitle', 'width', 'height']) if (args[key] !== undefined) body[key] = args[key];
+    for (const key of ['boardTitle', 'width', 'height', 'place', 'sub']) if (args[key] !== undefined) body[key] = args[key];
     const meta = await api(config, 'PUT', `/api/boards/${board}/screens/${screen}`, body);
     const url = boardURL(config, board);
-    return `Published "${meta.title}" as ${board}/${screen} v${meta.version} (${meta.width}x${meta.height}, author ${meta.author}).\nBoard: ${url}\nThis screen: ${url}&s=${encodeURIComponent(screen)}`;
+    const number = meta.number ? `${meta.number} ` : '';
+    return `Published ${number}"${meta.title}" as ${board}/${screen} v${meta.version} (${meta.width}x${meta.height}, author ${meta.author}).\nBoard: ${url}\nThis screen: ${url}&s=${encodeURIComponent(screen)}`;
+  },
+  async move_screen(args, config) {
+    const board = id(args.board, 'board'), screen = id(args.screen, 'screen');
+    const body = {};
+    for (const key of ['place', 'sub', 'title']) if (args[key] !== undefined) body[key] = args[key];
+    if (!Object.keys(body).length) throw new ToolError('Give at least one of place, sub or title.');
+    const meta = await api(config, 'PATCH', `/api/boards/${board}/screens/${screen}`, body);
+    return `Moved ${board}/${screen}: now ${meta.number} "${meta.title}".\n${await order(config, board)}`;
+  },
+  async delete_screen(args, config) {
+    const board = id(args.board, 'board'), screen = id(args.screen, 'screen');
+    await api(config, 'DELETE', `/api/boards/${board}/screens/${screen}`);
+    const rest = await order(config, board).catch(error => error.status === 404 ? 'The board is empty now and was removed.' : Promise.reject(error));
+    return `Deleted ${board}/${screen}.\n${rest}`;
   },
   async publish_drawing(args, config) {
     const drawing = id(args.drawing, 'drawing');
@@ -178,8 +260,7 @@ const handlers = {
   },
   async get_board(args, config) {
     const board = await api(config, 'GET', `/api/boards/${id(args.board, 'board')}`);
-    const lines = board.screens.map(s => `- ${s.screenId} "${s.title}" ${s.width}x${s.height} v${s.version} by ${s.author} at ${s.updatedAt}`);
-    return `Board ${board.id} "${board.title}"\n${boardURL(config, board.id)}\n${lines.join('\n')}`;
+    return `Board ${board.id} "${board.title}"\n${boardURL(config, board.id)}\n${screenLines(board)}`;
   },
   async save_config(args, config) {
     const token = typeof args.token === 'string' ? args.token.trim() : '';
@@ -211,10 +292,10 @@ async function handle(message) {
       const handler = Object.hasOwn(handlers, message.params?.name) ? handlers[message.params.name] : null;
       if (!handler) throw Object.assign(new Error(`Unknown tool: ${message.params?.name}`), {code: -32602});
       try {
-        return {content: [{type: 'text', text: await handler(message.params.arguments ?? {}, await loadConfig())}]};
+        return {content: [{type: 'text', text: updateNotice(await handler(message.params.arguments ?? {}, await loadConfig()))}]};
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
-        return {content: [{type: 'text', text: error.message}], isError: true};
+        return {content: [{type: 'text', text: updateNotice(error.message)}], isError: true};
       }
     }
     default: throw Object.assign(new Error(`Method not found: ${message.method}`), {code: -32601});

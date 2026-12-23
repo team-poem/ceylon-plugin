@@ -40,6 +40,14 @@ https://arachne.168.107.37.12.sslip.io 에 Google 계정으로 로그인하고, 
 
 그다음 평소처럼 말합니다. 예: "배달 앱 주문 흐름 화면 3개, 모바일로 만들어 줘." 에이전트는 보드와 화면 목록을 정하고, 화면마다 HTML 파일을 `./.arachne/<보드>/<화면>.html`에 만들어 올린 뒤 보드 링크를 줍니다. "결제 버튼 더 크게" 같은 후속 요청에는 같은 파일을 고쳐 바뀐 화면만 다시 올립니다. 보드를 보고 있는 팀원 화면도 바로 바뀝니다.
 
+### 화면 순서와 번호
+
+보드의 화면 순서와 번호(01, 03, 03-1)는 서버가 정합니다. 번호는 캔버스 위치와 하위 화면 여부에서 나오고, 프레임 위에 `03-1 · 제목`으로 보입니다. 제목에 번호를 쓰면(`03 구성인증`) 서버가 거절합니다.
+
+- 새 화면은 자리를 정해서 올립니다. "3번과 4번 사이에 3-1"이라고 하면 에이전트가 `place: {"after": "<03의 id>"}`, `sub: true`로 올리고, 4번부터 오른쪽으로 밀립니다. 자리 없이 새 id로 올리면 서버가 거절하면서 지금 화면 목록을 돌려줍니다. 고치려던 화면이면 그 id로 다시 올리면 됩니다.
+- 이미 있는 제목으로 새 id를 만들면 서버가 그 화면의 id를 알려 주며 거절합니다.
+- "03-3이랑 03-2 순서 바꿔", "맨 마지막에 둬"는 `move_screen`, 화면 지우기는 `delete_screen`으로 에이전트가 직접 합니다. 사람이 끌어 옮기거나 콘솔 스크립트를 돌릴 필요가 없습니다.
+
 `./.arachne/`이 git에 들어가지 않게 하려면 `.gitignore`에 추가합니다.
 
 Excalidraw 그림도 같은 방식으로 올라갑니다. "볼트의 `Drawing 2026-10-18 21.00.27.excalidraw.md` 올려 줘"라고 하면 에이전트가 `publish_drawing`으로 올리고 그림 링크를 줍니다. Obsidian이 압축해 저장한 그림과 붙여 넣은 이미지도 볼트에서 찾아 함께 올립니다. 그림을 고친 뒤 다시 올리면 열어 둔 사람의 화면도 바로 바뀝니다. 브라우저에서 고친 내용은 덮어쓰이니, 지금 고치고 있는 파일에서 올립니다.
@@ -51,6 +59,8 @@ Excalidraw 그림도 같은 방식으로 올라갑니다. "볼트의 `Drawing 20
 ```json
 {"permissions": {"allow": [
   "mcp__plugin_arachne_arachne__publish_screen",
+  "mcp__plugin_arachne_arachne__move_screen",
+  "mcp__plugin_arachne_arachne__delete_screen",
   "mcp__plugin_arachne_arachne__publish_drawing",
   "mcp__plugin_arachne_arachne__list_boards",
   "mcp__plugin_arachne_arachne__get_board"
@@ -78,7 +88,7 @@ claude plugin install arachne@team-poem
 
 ## 참고
 
-- 구성: `mcp/server.mjs`(의존성 없는 stdio MCP 서버, Node 18 이상, 도구 `publish_screen`·`publish_drawing`·`list_boards`·`get_board`·`save_config`), `skills/mode`(작업 절차), `skills/publish`(화면 하나를 올리는 규칙), `skills/setup`(토큰 저장).
+- 구성: `mcp/server.mjs`(의존성 없는 stdio MCP 서버, Node 18 이상, 도구 `publish_screen`·`move_screen`·`delete_screen`·`publish_drawing`·`list_boards`·`get_board`·`save_config`), `skills/mode`(작업 절차), `skills/publish`(화면 하나를 올리는 규칙), `skills/setup`(토큰 저장).
 - 설정 우선순위: 환경 변수 `ARACHNE_URL`·`ARACHNE_TOKEN`, 그다음 `~/.config/arachne/config.json`, 그다음 기본 URL(팀 서버). 로컬 서버(`npm start`)에 붙일 때는 `ARACHNE_URL=http://127.0.0.1:4173`으로 띄웁니다.
 - 업데이트: `claude plugin marketplace update team-poem && claude plugin update arachne@team-poem`.
 - HTML은 화면당 2 MiB까지입니다. 같은 보드·화면 id로 다시 올리면 그 프레임이 바뀌고 버전이 오릅니다. 내용이 같으면 아무것도 바뀌지 않습니다.

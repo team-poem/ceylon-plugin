@@ -11,17 +11,18 @@ import {join} from 'node:path';
 const serverPath = new URL('../plugin/mcp/server.mjs', import.meta.url).pathname;
 
 async function stubFigmaClone(respond) {
-  const requests = [];
+  const requests = [], plugins = [];
   const http = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     requests.push({method: req.method, url: req.url, auth: req.headers.authorization, ifMatch: req.headers['if-match'], type: req.headers['content-type'], body: body ? JSON.parse(body) : null});
-    const [status, payload] = respond(req);
-    res.writeHead(status, {'Content-Type': 'application/json'}).end(JSON.stringify(payload));
+    plugins.push(req.headers['x-arachne-plugin']);
+    const [status, payload, headers] = respond(req);
+    res.writeHead(status, {'Content-Type': 'application/json', ...headers}).end(JSON.stringify(payload));
   });
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
-  return {requests, url: `http://127.0.0.1:${http.address().port}`, close: () => http.close()};
+  return {requests, plugins, url: `http://127.0.0.1:${http.address().port}`, close: () => http.close()};
 }
 
 // Every server gets its own HOME so the developer's real ~/.config/arachne is never read.
@@ -66,7 +67,7 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
   assert.deepEqual((await mcp.request('ping')).result, {});
 
   const list = await mcp.request('tools/list', {});
-  assert.deepEqual(list.result.tools.map(tool => tool.name), ['publish_screen', 'publish_drawing', 'list_boards', 'get_board', 'save_config']);
+  assert.deepEqual(list.result.tools.map(tool => tool.name), ['publish_screen', 'move_screen', 'delete_screen', 'publish_drawing', 'list_boards', 'get_board', 'save_config']);
 
   const dir = await mkdtemp(join(tmpdir(), 'figma-mcp-'));
   const file = join(dir, 'login.html');
@@ -82,6 +83,22 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
 
   const empty = await mcp.request('tools/call', {name: 'list_boards', arguments: {}});
   assert.match(empty.result.content[0].text, /No boards yet/);
+});
+
+test('a server expecting a newer plugin gets the user told how to update', async t => {
+  let latest = '0.8.0';
+  const stub = await stubFigmaClone(() => [200, [], {'X-Arachne-Plugin-Latest': latest}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const {version} = (await mcp.request('initialize', {protocolVersion: '2025-06-18'})).result.serverInfo;
+
+  const current = await mcp.call('list_boards', {});
+  assert.equal(stub.plugins[0], version, 'every request names the plugin version');
+  assert.doesNotMatch(current.content[0].text, /plugin update/);
+
+  latest = '99.0.0';
+  const stale = await mcp.call('list_boards', {});
+  assert.match(stale.content[0].text, /99\.0\.0로 업데이트해 주세요.*claude plugin marketplace update team-poem && claude plugin update arachne@team-poem/);
 });
 
 test('tool failures come back as readable tool errors', async t => {
@@ -261,4 +278,57 @@ test('publish_drawing names the images it could not find and rejects files that 
   assert.equal(html.isError, true);
   assert.match(html.content[0].text, /is not an Excalidraw drawing/);
   assert.equal(stub.requests.length, 2, 'a file that is not a drawing never reaches the server');
+});
+
+// Screen order belongs to the server. The session that motivated this lost
+// hours to new ids appended at the end, "between 03 and 04" landing last,
+// reorders that needed a person to drag, and numbers typed into titles.
+test('publish_screen places a new screen and marks a sub-screen', async t => {
+  const stub = await stubFigmaClone(() => [200, {board: 'rubi', screenId: 'config-a', title: '구성인증 상세', number: '03-1', width: 1440, height: 1024, version: 1, author: 'kangmin'}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const result = await mcp.call('publish_screen', {board: 'rubi', screen: 'config-a', title: '구성인증 상세', html: '<h1>a</h1>', sub: true, place: {after: 'config'}});
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.deepEqual(stub.requests.at(-1).body, {title: '구성인증 상세', html: '<h1>a</h1>', place: {after: 'config'}, sub: true});
+  assert.match(result.content[0].text, /^Published 03-1 "구성인증 상세"/);
+});
+
+test('the server\'s refusal reaches the model word for word', async t => {
+  const refusal = 'screen "config-v2" is new on board "rubi", so it needs a place.\nScreens in order (number screenId title):\n01 config 구성인증';
+  const taken = 'screen 01 "config" already has the title "구성인증". 고치는 거면 그 id로 다시 올리세요';
+  const stub = await stubFigmaClone(req => req.url.endsWith('config-v2') ? [400, {error: refusal}] : [409, {error: taken}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const missing = await mcp.call('publish_screen', {board: 'rubi', screen: 'config-v2', title: '구성인증 수정', html: 'x'});
+  assert.equal(missing.isError, true);
+  assert.ok(missing.content[0].text.includes(refusal), missing.content[0].text);
+  const duplicate = await mcp.call('publish_screen', {board: 'rubi', screen: 'config-2', title: '구성인증', html: 'x', place: {at: 'end'}});
+  assert.ok(duplicate.content[0].text.includes(taken), duplicate.content[0].text);
+});
+
+test('move_screen reorders with PATCH and delete_screen deletes, no HTML and no canvas', async t => {
+  const board = {id: 'rubi', title: 'Rubi', screens: [{number: '03', screenId: 'config', title: 'A'}, {number: '03-1', screenId: 'config-c', title: 'C'}]};
+  const stub = await stubFigmaClone(req => req.method === 'DELETE' ? [204, null] : req.method === 'GET' ? [200, board] : [200, {board: 'rubi', screenId: 'config-c', title: 'C', number: '03-1', version: 4}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const moved = await mcp.call('move_screen', {board: 'rubi', screen: 'config-c', place: {before: 'config-b'}});
+  assert.equal(moved.isError, undefined, moved.content[0].text);
+  assert.deepEqual(stub.requests.find(r => r.method === 'PATCH'), {method: 'PATCH', url: '/api/boards/rubi/screens/config-c', auth: 'Bearer t', ifMatch: undefined, type: 'application/json', body: {place: {before: 'config-b'}}});
+  assert.match(moved.content[0].text, /now 03-1 "C"[\s\S]*\n03-1 config-c C/, 'answers with the new board order');
+  const empty = await mcp.call('move_screen', {board: 'rubi', screen: 'config-c'});
+  assert.equal(empty.isError, true);
+  const deleted = await mcp.call('delete_screen', {board: 'rubi', screen: 'config-b'});
+  assert.equal(deleted.isError, undefined, deleted.content[0].text);
+  assert.ok(stub.requests.some(r => r.method === 'DELETE' && r.url === '/api/boards/rubi/screens/config-b'));
+});
+
+test('get_board lists screens in board order as number screenId title', async t => {
+  const screens = [['01', 'start', '시작'], ['02', 'config', '구성인증'], ['02-1', 'config-a', '구성인증 상세']]
+    .map(([number, screenId, title]) => ({number, screenId, title, width: 1440, height: 1024, version: 1, author: 'k', updatedAt: 'now'}));
+  const stub = await stubFigmaClone(() => [200, {id: 'rubi', title: 'Rubi', screens}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const text = (await mcp.call('get_board', {board: 'rubi'})).content[0].text;
+  const lines = text.split('\n').filter(line => /^\d/.test(line));
+  assert.deepEqual(lines.map(line => line.split('  ')[0]), ['01 start 시작', '02 config 구성인증', '02-1 config-a 구성인증 상세']);
 });
