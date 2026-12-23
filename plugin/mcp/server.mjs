@@ -147,10 +147,22 @@ const tools = [
 
 class ToolError extends Error {}
 
+const UPDATE_COMMAND = 'claude plugin marketplace update team-poem && claude plugin update arachne@team-poem';
+let newerPlugin = '';
+
+const olderThan = (a, b) => {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < y.length; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+};
+
+const updateNotice = text => !newerPlugin || text.includes(UPDATE_COMMAND) ? text
+  : `${text}\n\nThis arachne plugin (${SERVER_INFO.version}) is out of date; the server expects ${newerPlugin}. Tell the user, in their language: "arachne 플러그인을 ${newerPlugin}로 업데이트해 주세요. 터미널에서 \`${UPDATE_COMMAND}\` 를 실행하고 Claude Code를 다시 시작하면 됩니다."`;
+
 const boardURL = (config, board) => `${config.url}/?board=${encodeURIComponent(board)}`;
 
 async function api(config, method, path, body, extra = {}) {
-  const headers = {Accept: 'application/json', ...extra};
+  const headers = {Accept: 'application/json', 'X-Arachne-Plugin': SERVER_INFO.version, ...extra};
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
@@ -159,6 +171,8 @@ async function api(config, method, path, body, extra = {}) {
   } catch (error) {
     throw new ToolError(`Could not reach arachne at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
   }
+  const latest = response.headers.get('X-Arachne-Plugin-Latest');
+  if (latest && olderThan(SERVER_INFO.version, latest)) newerPlugin = latest;
   const text = await response.text();
   if (!response.ok) {
     let detail = text.trim();
@@ -278,10 +292,10 @@ async function handle(message) {
       const handler = Object.hasOwn(handlers, message.params?.name) ? handlers[message.params.name] : null;
       if (!handler) throw Object.assign(new Error(`Unknown tool: ${message.params?.name}`), {code: -32602});
       try {
-        return {content: [{type: 'text', text: await handler(message.params.arguments ?? {}, await loadConfig())}]};
+        return {content: [{type: 'text', text: updateNotice(await handler(message.params.arguments ?? {}, await loadConfig()))}]};
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
-        return {content: [{type: 'text', text: error.message}], isError: true};
+        return {content: [{type: 'text', text: updateNotice(error.message)}], isError: true};
       }
     }
     default: throw Object.assign(new Error(`Method not found: ${message.method}`), {code: -32601});

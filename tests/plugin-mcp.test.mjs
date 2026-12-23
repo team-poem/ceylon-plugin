@@ -11,17 +11,18 @@ import {join} from 'node:path';
 const serverPath = new URL('../plugin/mcp/server.mjs', import.meta.url).pathname;
 
 async function stubFigmaClone(respond) {
-  const requests = [];
+  const requests = [], plugins = [];
   const http = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     requests.push({method: req.method, url: req.url, auth: req.headers.authorization, ifMatch: req.headers['if-match'], type: req.headers['content-type'], body: body ? JSON.parse(body) : null});
-    const [status, payload] = respond(req);
-    res.writeHead(status, {'Content-Type': 'application/json'}).end(JSON.stringify(payload));
+    plugins.push(req.headers['x-arachne-plugin']);
+    const [status, payload, headers] = respond(req);
+    res.writeHead(status, {'Content-Type': 'application/json', ...headers}).end(JSON.stringify(payload));
   });
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
-  return {requests, url: `http://127.0.0.1:${http.address().port}`, close: () => http.close()};
+  return {requests, plugins, url: `http://127.0.0.1:${http.address().port}`, close: () => http.close()};
 }
 
 // Every server gets its own HOME so the developer's real ~/.config/arachne is never read.
@@ -82,6 +83,22 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
 
   const empty = await mcp.request('tools/call', {name: 'list_boards', arguments: {}});
   assert.match(empty.result.content[0].text, /No boards yet/);
+});
+
+test('a server expecting a newer plugin gets the user told how to update', async t => {
+  let latest = '0.8.0';
+  const stub = await stubFigmaClone(() => [200, [], {'X-Arachne-Plugin-Latest': latest}]);
+  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const {version} = (await mcp.request('initialize', {protocolVersion: '2025-06-18'})).result.serverInfo;
+
+  const current = await mcp.call('list_boards', {});
+  assert.equal(stub.plugins[0], version, 'every request names the plugin version');
+  assert.doesNotMatch(current.content[0].text, /plugin update/);
+
+  latest = '99.0.0';
+  const stale = await mcp.call('list_boards', {});
+  assert.match(stale.content[0].text, /99\.0\.0로 업데이트해 주세요.*claude plugin marketplace update team-poem && claude plugin update arachne@team-poem/);
 });
 
 test('tool failures come back as readable tool errors', async t => {
