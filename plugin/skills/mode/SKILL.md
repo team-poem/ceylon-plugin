@@ -29,11 +29,12 @@ Copy these steps into your todo list verbatim before any other work, and mark ea
 4. Publish each screen with `publish_screen` using `path` (absolute), `width`, `height`, and `boardTitle` on the first publish.
 5. Call `get_board` and check that every screen you published shows the version the publish returned.
 6. Reply with the board link, one link per screen, and one line per screen saying what it shows or what changed.
-7. On every follow-up message: edit the same files, republish only the screens whose files changed, keep every id, then repeat steps 5 and 6. Add a screen with a new id only when the user asks for a new screen.
+7. On every follow-up message: edit the same files, republish only the screens whose files changed, keep every id, then repeat steps 5 and 6. Add a screen with a new id only when the user asks for a new screen, at the place they name. When the user refers to a screen by number ("17번"), find it in `get_board`, which lists `number screenId title` in board order. Reorders and deletions go through `move_screen` and `delete_screen`.
 
 ## Failures
 
 - `HTTP 401` or "No publish token is configured": run the [setup skill](../setup/SKILL.md), then retry the publish.
 - `HTTP 413`: the HTML is over 2 MiB. Replace inlined images with `https://` URLs or CSS, or split the screen into two screen ids.
 - `HTTP 400` naming a field: fix that field and publish again.
+- `HTTP 400` asking for a place, or `HTTP 409` naming a screen with the same title: the user most likely meant that existing screen. Republish to its id; add a new screen only if they asked for one.
 - `Could not reach arachne`: tell the user the URL and keep editing the files; publish once the server answers.

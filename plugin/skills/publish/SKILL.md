@@ -19,7 +19,8 @@ Whenever you create a web screen or change one in this conversation, publish it 
 2. Pick ids once and keep them for the whole conversation. Both are lowercase slugs matching `^[a-z0-9][a-z0-9-]{0,63}$`.
    - `board`: the unit of work, e.g. `checkout-redesign`. Reuse the board the user names, or one you already used here. Call `list_boards` if unsure.
    - `screen`: the screen, e.g. `login`, `cart-empty`. The same id replaces the screen in place and bumps its version. A new id adds a frame.
-3. Call `publish_screen` with `board`, `screen`, `title`, and either `path` (absolute path to the file you wrote) or `html`. Set `boardTitle` on the first publish to a board. Set `width`/`height` to the design viewport: 1440x1024 desktop (default), 390x844 phone, 834x1194 tablet.
+   - Before a new id on a board that has screens, call `get_board`. If the user asked to change a screen that is there ("기존 화면에 수정"), its id is in that list: reuse it.
+3. Call `publish_screen` with `board`, `screen`, `title`, and either `path` (absolute path to the file you wrote) or `html`. A new id also needs `place`: where the user said it goes ("3번 다음" is `{"after": <id of 03>}`), otherwise `{"at": "end"}`. Set `sub: true` when the user calls it a sub-screen like 3-1. The title carries no number; the board shows `03-1 · title` from the place. Set `boardTitle` on the first publish to a board. Set `width`/`height` to the design viewport: 1440x1024 desktop (default), 390x844 phone, 834x1194 tablet.
 4. Give the user the board link from the result in one line. On an error, read its text: it names the fix. A 401 or "No publish token is configured" means run the [setup skill](../setup/SKILL.md).
 
 Republishing identical content is a no-op, so retrying is safe.
@@ -36,10 +37,10 @@ A publish replaces the drawing with the file's contents, including edits someone
 
 ## Tool names
 
-The MCP tools are `publish_screen`, `publish_drawing`, `list_boards`, `get_board`, and `save_config`. Claude Code names them `mcp__plugin_arachne_arachne__<tool>` when this plugin is installed, and `mcp__arachne__<tool>` when the server was added by hand with `claude mcp add arachne ...`.
+The MCP tools are `publish_screen`, `move_screen`, `delete_screen`, `publish_drawing`, `list_boards`, `get_board`, and `save_config`. Reorders ("순서 바꿔", "맨 마지막에") are `move_screen`; never ask a person to drag a frame. Claude Code names them `mcp__plugin_arachne_arachne__<tool>` when this plugin is installed, and `mcp__arachne__<tool>` when the server was added by hand with `claude mcp add arachne ...`.
 
 To publish without a permission prompt in Claude Code, the user adds this to `permissions.allow` in `~/.claude/settings.json`:
 
 ```json
-{"permissions": {"allow": ["mcp__plugin_arachne_arachne__publish_screen", "mcp__plugin_arachne_arachne__publish_drawing", "mcp__plugin_arachne_arachne__list_boards", "mcp__plugin_arachne_arachne__get_board"]}}
+{"permissions": {"allow": ["mcp__plugin_arachne_arachne__publish_screen", "mcp__plugin_arachne_arachne__move_screen", "mcp__plugin_arachne_arachne__delete_screen", "mcp__plugin_arachne_arachne__publish_drawing", "mcp__plugin_arachne_arachne__list_boards", "mcp__plugin_arachne_arachne__get_board"]}}
 ```
