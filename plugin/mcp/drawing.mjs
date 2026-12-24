@@ -1,5 +1,5 @@
-// Reads an Excalidraw drawing from disk into the {title, scene} body arachne's PUT /api/drawings/{id} takes.
-// Mirrors arachne's web/drawing-import.mjs, which the 그림 가져오기 button runs, so both paths share one result.
+// Reads an Excalidraw drawing from disk into the {title, scene} body ceylon's PUT /api/drawings/{id} takes.
+// Mirrors ceylon's web/drawing-import.mjs, which the 그림 가져오기 button runs, so both paths share one result.
 import {readdir, readFile, stat} from 'node:fs/promises';
 import {basename, dirname, join} from 'node:path';
 
