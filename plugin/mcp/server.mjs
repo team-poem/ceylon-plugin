@@ -1,35 +1,38 @@
 #!/usr/bin/env node
-// Zero-dependency stdio MCP server that publishes HTML screens and Excalidraw drawings to arachne.
+// Zero-dependency stdio MCP server that publishes HTML screens and Excalidraw drawings to ceylon.
 import {DrawingError, readDrawing} from './drawing.mjs';
-import {chmod, mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'arachne', version: '0.8.0'};
+const SERVER_INFO = {name: 'ceylon', version: '0.9.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
-const DEFAULT_URL = 'https://arachne.168.107.37.12.sslip.io';
-const CONFIG_PATH = join(homedir(), '.config', 'arachne', 'config.json');
+const DEFAULT_URL = 'https://ceylon.168.107.37.12.sslip.io';
+const CONFIG_PATH = join(homedir(), '.config', 'ceylon', 'config.json');
 // Read-only fallbacks for tokens saved under the platform's earlier names.
-const LEGACY_CONFIG_PATHS = ['resvisa', 'ceylon', 'salon'].map(name => join(homedir(), '.config', name, 'config.json'));
-const LEGACY_DEFAULT_URLS = ['https://resvisa.168.107.37.12.sslip.io', 'https://ceylon.168.107.37.12.sslip.io', 'https://salon.168.107.37.12.sslip.io'];
-const SETUP_HINT = 'Run the arachne setup skill (/arachne:setup) to save a valid token.';
+const LEGACY_CONFIG_PATHS = ['resvisa', 'arachne', 'salon'].map(name => join(homedir(), '.config', name, 'config.json'));
+const LEGACY_DEFAULT_URLS = ['https://resvisa.168.107.37.12.sslip.io', 'https://arachne.168.107.37.12.sslip.io', 'https://salon.168.107.37.12.sslip.io'];
+const SETUP_HINT = 'Run the ceylon setup skill (/ceylon:setup) to save a valid token.';
 
 // Read on every call so a token saved mid-session takes effect without a restart.
 // Each field resolves on its own: environment variable, then config file, then default.
 async function loadConfig() {
-  let file = {}, filePath = CONFIG_PATH;
+  // The newest file wins: a teammate may still hold a ~/.config/ceylon from the first
+  // Ceylon era next to the arachne one they use now.
+  let file = {}, filePath = CONFIG_PATH, newest = -1;
   for (const path of [CONFIG_PATH, ...LEGACY_CONFIG_PATHS]) {
     try {
+      const {mtimeMs} = await stat(path);
+      if (mtimeMs <= newest) continue;
       file = JSON.parse(await readFile(path, 'utf8'));
-      filePath = path;
-      if (path !== CONFIG_PATH && LEGACY_DEFAULT_URLS.includes(file?.url)) delete file.url;
-      break;
+      filePath = path, newest = mtimeMs;
     } catch (error) {
       if (error.code !== 'ENOENT') throw new ToolError(`Could not read ${path}: ${error.message}. Fix or delete it, then ${SETUP_HINT}`);
     }
   }
+  if (LEGACY_DEFAULT_URLS.includes(file?.url)) delete file.url;
   if (typeof file !== 'object' || file === null || Array.isArray(file)) throw new ToolError(`${filePath} must hold a JSON object like {"token": "..."}. Fix or delete it, then ${SETUP_HINT}`);
   const pick = (envNames, key, fallback) => {
     const envName = envNames.find(name => process.env[name]);
@@ -37,8 +40,8 @@ async function loadConfig() {
     if (typeof file[key] === 'string' && file[key]) return [file[key], filePath];
     return [fallback, fallback ? 'default' : 'none'];
   };
-  const [url, urlSource] = pick(['ARACHNE_URL', 'RESVISA_URL', 'CEYLON_URL', 'SALON_URL'], 'url', DEFAULT_URL);
-  const [token, tokenSource] = pick(['ARACHNE_TOKEN', 'RESVISA_TOKEN', 'CEYLON_TOKEN', 'SALON_TOKEN'], 'token', '');
+  const [url, urlSource] = pick(['CEYLON_URL', 'RESVISA_URL', 'ARACHNE_URL', 'SALON_URL'], 'url', DEFAULT_URL);
+  const [token, tokenSource] = pick(['CEYLON_TOKEN', 'RESVISA_TOKEN', 'ARACHNE_TOKEN', 'SALON_TOKEN'], 'token', '');
   return {url: url.replace(/\/+$/, ''), urlSource, token, tokenSource, file};
 }
 
@@ -61,7 +64,7 @@ const SUB = {type: 'boolean', description: 'true for a sub-screen numbered under
 const tools = [
   {
     name: 'publish_screen',
-    description: 'Publish or replace one self-contained HTML screen on a arachne board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. A new screen id needs place; check get_board first and reuse an id to change a screen that exists. Numbers come from position and sub, so never type one into the title. Returns the board URL to give the user.',
+    description: 'Publish or replace one self-contained HTML screen on a ceylon board. Teammates see it live on the board canvas. Re-publishing the same board/screen id replaces it in place. A new screen id needs place; check get_board first and reuse an id to change a screen that exists. Numbers come from position and sub, so never type one into the title. Returns the board URL to give the user.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -108,7 +111,7 @@ const tools = [
   },
   {
     name: 'publish_drawing',
-    description: 'Publish or replace an Excalidraw drawing on arachne from a local .excalidraw, .excalidraw.md (Obsidian) or .excalidraw.json file. Open viewers update live. Re-publishing the same drawing id after the file changes replaces it in place. Images pasted in Obsidian are found in the drawing\'s vault. Returns the drawing URL to give the user.',
+    description: 'Publish or replace an Excalidraw drawing on ceylon from a local .excalidraw, .excalidraw.md (Obsidian) or .excalidraw.json file. Open viewers update live. Re-publishing the same drawing id after the file changes replaces it in place. Images pasted in Obsidian are found in the drawing\'s vault. Returns the drawing URL to give the user.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -122,22 +125,22 @@ const tools = [
   },
   {
     name: 'list_boards',
-    description: 'List arachne boards, newest first, with screen counts and authors.',
+    description: 'List ceylon boards, newest first, with screen counts and authors.',
     inputSchema: {type: 'object', properties: {}, additionalProperties: false},
   },
   {
     name: 'get_board',
-    description: 'Show one arachne board and its screens in board order, one per line as "number screenId title", with size and version.',
+    description: 'Show one ceylon board and its screens in board order, one per line as "number screenId title", with size and version.',
     inputSchema: {type: 'object', properties: {board: {type: 'string', pattern: SLUG}}, required: ['board'], additionalProperties: false},
   },
   {
     name: 'save_config',
-    description: `Check a arachne publish token against the server and, if it is accepted, save it to ${CONFIG_PATH} (mode 600) so every later session can publish. Nothing is saved when the server rejects the token.`,
+    description: `Check a ceylon publish token against the server and, if it is accepted, save it to ${CONFIG_PATH} (mode 600) so every later session can publish. Nothing is saved when the server rejects the token.`,
     inputSchema: {
       type: 'object',
       properties: {
-        token: {type: 'string', minLength: 1, description: 'The personal token the user created on the arachne site at /tokens.html after signing in with Google.'},
-        url: {type: 'string', description: `arachne base URL. Omit for the team server (${DEFAULT_URL}).`},
+        token: {type: 'string', minLength: 1, description: 'The personal token the user created on the ceylon site at /tokens.html after signing in with Google.'},
+        url: {type: 'string', description: `ceylon base URL. Omit for the team server (${DEFAULT_URL}).`},
       },
       required: ['token'],
       additionalProperties: false,
@@ -147,7 +150,7 @@ const tools = [
 
 class ToolError extends Error {}
 
-const UPDATE_COMMAND = 'claude plugin marketplace update team-poem && claude plugin update arachne@team-poem';
+const UPDATE_COMMAND = 'claude plugin marketplace update team-poem && claude plugin update ceylon@team-poem';
 let newerPlugin = '';
 
 const olderThan = (a, b) => {
@@ -157,21 +160,21 @@ const olderThan = (a, b) => {
 };
 
 const updateNotice = text => !newerPlugin || text.includes(UPDATE_COMMAND) ? text
-  : `${text}\n\nThis arachne plugin (${SERVER_INFO.version}) is out of date; the server expects ${newerPlugin}. Tell the user, in their language: "arachne 플러그인을 ${newerPlugin}로 업데이트해 주세요. 터미널에서 \`${UPDATE_COMMAND}\` 를 실행하고 Claude Code를 다시 시작하면 됩니다."`;
+  : `${text}\n\nThis ceylon plugin (${SERVER_INFO.version}) is out of date; the server expects ${newerPlugin}. Tell the user, in their language: "ceylon 플러그인을 ${newerPlugin}로 업데이트해 주세요. 터미널에서 \`${UPDATE_COMMAND}\` 를 실행하고 Claude Code를 다시 시작하면 됩니다."`;
 
 const boardURL = (config, board) => `${config.url}/?board=${encodeURIComponent(board)}`;
 
 async function api(config, method, path, body, extra = {}) {
-  const headers = {Accept: 'application/json', 'X-Arachne-Plugin': SERVER_INFO.version, ...extra};
+  const headers = {Accept: 'application/json', 'X-Ceylon-Plugin': SERVER_INFO.version, ...extra};
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
   try {
     response = await fetch(config.url + path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000)});
   } catch (error) {
-    throw new ToolError(`Could not reach arachne at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
+    throw new ToolError(`Could not reach ceylon at ${config.url} (URL from ${config.urlSource}): ${error.cause?.code ?? error.message}. Check the URL and that the server is running.`);
   }
-  const latest = response.headers.get('X-Arachne-Plugin-Latest');
+  const latest = response.headers.get('X-Ceylon-Plugin-Latest');
   if (latest && olderThan(SERVER_INFO.version, latest)) newerPlugin = latest;
   const text = await response.text();
   if (!response.ok) {
@@ -182,9 +185,9 @@ async function api(config, method, path, body, extra = {}) {
       : response.status === 403 ? ` This token's owner does not have edit access to it. Publish to a new ID, which becomes theirs, or ask its owner to share it with them as 편집 (edit).`
       : response.status === 404 && method === 'GET' ? " It does not exist or is not shared with this token's owner."
       : response.status === 413 ? ' The upload is too large: HTML must be at most 2 MiB, a drawing with its images 16 MiB.'
-      : response.status === 400 && /unknown field "(place|sub)"/.test(detail) ? ' This arachne server is older than screen placement; publish without place and sub.'
-      : response.status === 405 || (response.status === 404 && method === 'PATCH') ? ' This arachne server is older than move_screen.' : '';
-    throw Object.assign(new ToolError(`arachne ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`), {status: response.status});
+      : response.status === 400 && /unknown field "(place|sub)"/.test(detail) ? ' This ceylon server is older than screen placement; publish without place and sub.'
+      : response.status === 405 || (response.status === 404 && method === 'PATCH') ? ' This ceylon server is older than move_screen.' : '';
+    throw Object.assign(new ToolError(`ceylon ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`), {status: response.status});
   }
   return text ? JSON.parse(text) : null;
 }
@@ -247,14 +250,14 @@ const handlers = {
     const saved = await api(config, 'PUT', path, {title, scene: read.scene}, {'If-Match': `"${current.revision}"`});
     const notes = [
       read.missing.length && `Images not found, shown empty: ${read.missing.join(', ')}.`,
-      read.omitted && `${read.omitted} element(s) arachne cannot show were left out.`,
+      read.omitted && `${read.omitted} element(s) ceylon cannot show were left out.`,
     ].filter(Boolean);
     return [`Published "${saved.title}" as drawing ${drawing} v${saved.revision} (${read.scene.elements.length} elements, ${Object.keys(read.scene.files).length} image(s)).`,
       `Drawing: ${config.url}/drawing.html?drawing=${encodeURIComponent(drawing)}`, ...notes].join('\n');
   },
   async list_boards(args, config) {
     const boards = await api(config, 'GET', '/api/boards');
-    const header = `arachne ${config.url}, token from ${config.tokenSource}${config.token ? ' (accepted)' : ': publishing will fail until setup'}.`;
+    const header = `ceylon ${config.url}, token from ${config.tokenSource}${config.token ? ' (accepted)' : ': publishing will fail until setup'}.`;
     if (!boards.length) return `${header}\nNo boards yet.`;
     return [header, ...boards.map(b => `- ${b.id} "${b.title}": ${b.screenCount} screen(s), updated ${b.updatedAt} by ${b.authors.join(', ')}\n  ${boardURL(config, b.id)}`)].join('\n');
   },

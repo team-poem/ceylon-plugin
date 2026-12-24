@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {mkdir, mkdtemp, readFile, stat, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, stat, utimes, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -16,7 +16,7 @@ async function stubFigmaClone(respond) {
     let body = '';
     for await (const chunk of req) body += chunk;
     requests.push({method: req.method, url: req.url, auth: req.headers.authorization, ifMatch: req.headers['if-match'], type: req.headers['content-type'], body: body ? JSON.parse(body) : null});
-    plugins.push(req.headers['x-arachne-plugin']);
+    plugins.push(req.headers['x-ceylon-plugin']);
     const [status, payload, headers] = respond(req);
     res.writeHead(status, {'Content-Type': 'application/json', ...headers}).end(JSON.stringify(payload));
   });
@@ -25,11 +25,11 @@ async function stubFigmaClone(respond) {
   return {requests, plugins, url: `http://127.0.0.1:${http.address().port}`, close: () => http.close()};
 }
 
-// Every server gets its own HOME so the developer's real ~/.config/arachne is never read.
+// Every server gets its own HOME so the developer's real ~/.config/ceylon is never read.
 async function startMCP(env, home) {
   home ??= await mkdtemp(join(tmpdir(), 'figma-home-'));
   const base = {...process.env, HOME: home};
-  for (const name of ['ARACHNE_URL', 'ARACHNE_TOKEN', 'RESVISA_URL', 'RESVISA_TOKEN', 'CEYLON_URL', 'CEYLON_TOKEN', 'SALON_URL', 'SALON_TOKEN']) delete base[name];
+  for (const name of ['CEYLON_URL', 'CEYLON_TOKEN', 'RESVISA_URL', 'RESVISA_TOKEN', 'ARACHNE_URL', 'ARACHNE_TOKEN', 'SALON_URL', 'SALON_TOKEN']) delete base[name];
   const child = spawn(process.execPath, [serverPath], {env: {...base, ...env}, stdio: ['pipe', 'pipe', 'inherit']});
   const pending = new Map();
   createInterface({input: child.stdout}).on('line', line => {
@@ -49,20 +49,20 @@ async function startMCP(env, home) {
 }
 
 async function writeConfig(home, config) {
-  await mkdir(join(home, '.config', 'arachne'), {recursive: true});
-  await writeFile(join(home, '.config', 'arachne', 'config.json'), JSON.stringify(config));
+  await mkdir(join(home, '.config', 'ceylon'), {recursive: true});
+  await writeFile(join(home, '.config', 'ceylon', 'config.json'), JSON.stringify(config));
 }
 
 test('the MCP server lists its tools and publishes a screen with the bearer token', async t => {
   const stub = await stubFigmaClone(req => [200, req.method === 'PUT'
     ? {board: 'checkout', screenId: 'login', title: 'Login', width: 390, height: 844, version: 3, author: 'kangmin'}
     : []]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url + '/', ARACHNE_TOKEN: 'secret-token'});
+  const mcp = await startMCP({CEYLON_URL: stub.url + '/', CEYLON_TOKEN: 'secret-token'});
   t.after(() => { mcp.close(); stub.close(); });
 
   const init = await mcp.request('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '0'}});
   assert.equal(init.result.protocolVersion, '2025-06-18');
-  assert.equal(init.result.serverInfo.name, 'arachne');
+  assert.equal(init.result.serverInfo.name, 'ceylon');
   mcp.notify('notifications/initialized');
   assert.deepEqual((await mcp.request('ping')).result, {});
 
@@ -87,8 +87,8 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
 
 test('a server expecting a newer plugin gets the user told how to update', async t => {
   let latest = '0.8.0';
-  const stub = await stubFigmaClone(() => [200, [], {'X-Arachne-Plugin-Latest': latest}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  const stub = await stubFigmaClone(() => [200, [], {'X-Ceylon-Plugin-Latest': latest}]);
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 'secret-token'});
   t.after(() => { mcp.close(); stub.close(); });
   const {version} = (await mcp.request('initialize', {protocolVersion: '2025-06-18'})).result.serverInfo;
 
@@ -98,17 +98,17 @@ test('a server expecting a newer plugin gets the user told how to update', async
 
   latest = '99.0.0';
   const stale = await mcp.call('list_boards', {});
-  assert.match(stale.content[0].text, /99\.0\.0로 업데이트해 주세요.*claude plugin marketplace update team-poem && claude plugin update arachne@team-poem/);
+  assert.match(stale.content[0].text, /99\.0\.0로 업데이트해 주세요.*claude plugin marketplace update team-poem && claude plugin update ceylon@team-poem/);
 });
 
 test('tool failures come back as readable tool errors', async t => {
   const stub = await stubFigmaClone(() => [401, {error: 'invalid agent token'}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'wrong'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 'wrong'});
   t.after(() => { mcp.close(); stub.close(); });
 
   const denied = await mcp.request('tools/call', {name: 'publish_screen', arguments: {board: 'b', screen: 's', title: 'T', html: '<p>'}});
   assert.equal(denied.result.isError, true);
-  assert.match(denied.result.content[0].text, /HTTP 401 invalid agent token\. The token \(env ARACHNE_TOKEN\) was not accepted\. Run the arachne setup skill \(\/arachne:setup\)/);
+  assert.match(denied.result.content[0].text, /HTTP 401 invalid agent token\. The token \(env CEYLON_TOKEN\) was not accepted\. Run the ceylon setup skill \(\/ceylon:setup\)/);
 
   const badSlug = await mcp.request('tools/call', {name: 'publish_screen', arguments: {board: 'Bad Board', screen: 's', title: 'T', html: '<p>'}});
   assert.match(badSlug.result.content[0].text, /board must be a lowercase slug/);
@@ -122,7 +122,7 @@ test('tool failures come back as readable tool errors', async t => {
 
 test('a board without edit access says so instead of blaming the token', async t => {
   const stub = await stubFigmaClone(() => [403, {error: 'you do not have edit access to board plan'}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'mine'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 'mine'});
   t.after(() => { mcp.close(); stub.close(); });
   const denied = await mcp.call('publish_screen', {board: 'plan', screen: 's', title: 'T', html: '<p>'});
   assert.equal(denied.isError, true);
@@ -142,19 +142,19 @@ test('each setting comes from the environment first, then the config file', asyn
   assert.match((await fileOnly.call('list_boards', {})).content[0].text, /token from .*config\.json \(accepted\)/);
   assert.equal(fromFile.requests.at(-1).auth, 'Bearer file-token');
 
-  const envURL = await startMCP({ARACHNE_URL: fromEnv.url}, home);
+  const envURL = await startMCP({CEYLON_URL: fromEnv.url}, home);
   t.after(() => envURL.close());
   await envURL.call('list_boards', {});
   assert.equal(fromEnv.requests.at(-1).auth, 'Bearer file-token', 'the token still comes from the file');
 
-  const envBoth = await startMCP({ARACHNE_URL: fromEnv.url, ARACHNE_TOKEN: 'env-token'}, home);
+  const envBoth = await startMCP({CEYLON_URL: fromEnv.url, CEYLON_TOKEN: 'env-token'}, home);
   t.after(() => envBoth.close());
   await envBoth.call('list_boards', {});
   assert.equal(fromEnv.requests.at(-1).auth, 'Bearer env-token');
   assert.equal(fromFile.requests.length, 1);
 });
 
-for (const legacyName of ['resvisa', 'ceylon', 'salon']) {
+for (const legacyName of ['resvisa', 'arachne', 'salon']) {
   test(`a setup saved under the ${legacyName} name keeps working until the token is saved again`, async t => {
     const stub = await stubFigmaClone(() => [200, []]);
     t.after(() => stub.close());
@@ -162,12 +162,12 @@ for (const legacyName of ['resvisa', 'ceylon', 'salon']) {
     await mkdir(join(home, '.config', legacyName), {recursive: true});
     await writeFile(join(home, '.config', legacyName, 'config.json'), JSON.stringify({url: `https://${legacyName}.168.107.37.12.sslip.io`, token: 'old-token'}));
 
-    const legacy = await startMCP({ARACHNE_URL: stub.url}, home);
+    const legacy = await startMCP({CEYLON_URL: stub.url}, home);
     t.after(() => legacy.close());
     assert.match((await legacy.call('list_boards', {})).content[0].text, new RegExp(`token from .*${legacyName}/config\\.json \\(accepted\\)`));
     assert.equal(stub.requests.at(-1).auth, 'Bearer old-token');
-    assert.match((await legacy.call('save_config', {token: 'old-token'})).content[0].text, /saved to .*arachne\/config\.json/);
-    assert.deepEqual(JSON.parse(await readFile(join(home, '.config', 'arachne', 'config.json'), 'utf8')), {token: 'old-token'}, 'the old default host is not carried over');
+    assert.match((await legacy.call('save_config', {token: 'old-token'})).content[0].text, /saved to .*ceylon\/config\.json/);
+    assert.deepEqual(JSON.parse(await readFile(join(home, '.config', 'ceylon', 'config.json'), 'utf8')), {token: 'old-token'}, 'the old default host is not carried over');
 
     const env = legacyName.toUpperCase();
     const legacyEnv = await startMCP({[`${env}_URL`]: stub.url, [`${env}_TOKEN`]: 'env-token'});
@@ -177,11 +177,27 @@ for (const legacyName of ['resvisa', 'ceylon', 'salon']) {
   });
 }
 
+test('a leftover ceylon config from the first Ceylon era does not shadow a newer arachne one', async t => {
+  const stub = await stubFigmaClone(() => [200, []]);
+  t.after(() => stub.close());
+  const home = await mkdtemp(join(tmpdir(), 'figma-home-'));
+  for (const [name, token, when] of [['ceylon', 'first-era-token', new Date('2026-11-01')], ['arachne', 'current-token', new Date('2026-12-20')]]) {
+    const path = join(home, '.config', name, 'config.json');
+    await mkdir(join(home, '.config', name), {recursive: true});
+    await writeFile(path, JSON.stringify({token}));
+    await utimes(path, when, when);
+  }
+  const mcp = await startMCP({CEYLON_URL: stub.url}, home);
+  t.after(() => mcp.close());
+  await mcp.call('list_boards', {});
+  assert.equal(stub.requests.at(-1).auth, 'Bearer current-token');
+});
+
 test('without env or config the server targets the team server with no token', async t => {
   const mcp = await startMCP({});
   t.after(() => mcp.close());
   const tool = (await mcp.request('tools/list', {})).result.tools.find(tool => tool.name === 'save_config');
-  assert.match(tool.inputSchema.properties.url.description, /https:\/\/arachne\.168\.107\.37\.12\.sslip\.io/);
+  assert.match(tool.inputSchema.properties.url.description, /https:\/\/ceylon\.168\.107\.37\.12\.sslip\.io/);
   await writeConfig(mcp.home, 'oops');
   assert.match((await mcp.call('list_boards', {})).content[0].text, /must hold a JSON object/);
 });
@@ -189,9 +205,9 @@ test('without env or config the server targets the team server with no token', a
 test('save_config stores only a token the server accepts, mode 600, used without a restart', async t => {
   const boards = [{id: 'b', title: 'B', screenCount: 1, updatedAt: 'now', authors: ['kangmin']}];
   const stub = await stubFigmaClone(req => [undefined, 'Bearer good'].includes(req.headers.authorization) ? [200, boards] : [401, {error: 'invalid agent token'}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url});
+  const mcp = await startMCP({CEYLON_URL: stub.url});
   t.after(() => { mcp.close(); stub.close(); });
-  const configPath = join(mcp.home, '.config', 'arachne', 'config.json');
+  const configPath = join(mcp.home, '.config', 'ceylon', 'config.json');
 
   const rejected = await mcp.call('save_config', {token: 'bad'});
   assert.equal(rejected.isError, true);
@@ -222,7 +238,7 @@ test('the Claude and Codex manifests and the server agree on name and version', 
 });
 
 // Obsidian Excalidraw's compressed-json for a scene with Korean text, an emoji, a pasted image,
-// an embeddable arachne cannot show and a deleted element. Made with lz-string's compressToBase64.
+// an embeddable ceylon cannot show and a deleted element. Made with lz-string's compressToBase64.
 const compressedScene = 'N4IgLgngDgpiBcIYA8DGBDANgSwCYCd0B3EAGhADcZ8BnbAewDsEAmcmTGAWxkbBoQBtUHgTgAjGXDQ4iMCjBT5yRYkASo4FVGgAQFi2RgHMtgXg3ApTtTkCAAzkI18kTxgAFggAcNkM5jYDz1SxWAL6kIrhi2JLkkLARXOgGcOQAZticAJLhiMlRIJbwnnbwACyejrguCOKe3r7+VcGhIKKIyLkxskhcAEYwuLjo3ZwW9iBFZU6u8OLktX6q4iFhYrjtMmL4MKhg6IbD5PmFo+WV07M+81Xk2DQAIhww8llg+ACuMEEAuuToUFAAyjt5AhQC5uJ0BvgANZSCjYGBEABC6FQUIM+Hor0YuAAwvRMPR8GIAMTiFgAZmKAFYAGwgEIgVKcATwYBBIJAA==';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL9GtQAAAABJRU5ErkJggg==', 'base64');
 
@@ -233,7 +249,7 @@ test('publish_drawing reads an Obsidian drawing with its vault image and replace
     revision++;
     return [200, {id: 'petra', title: 'Plan', revision}];
   });
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 'secret-token'});
   t.after(() => { mcp.close(); stub.close(); });
   // The image sits in the outer vault, past a nested .obsidian folder, as in a real vault.
   const vault = await mkdtemp(join(tmpdir(), 'vault-'));
@@ -247,7 +263,7 @@ test('publish_drawing reads an Obsidian drawing with its vault image and replace
   assert.equal(first.isError, undefined, first.content[0].text);
   assert.match(first.content[0].text, /drawing petra v1 \(2 elements, 1 image\(s\)\)/);
   assert.ok(first.content[0].text.includes(`${stub.url}/drawing.html?drawing=petra`));
-  assert.match(first.content[0].text, /1 element\(s\) arachne cannot show were left out/);
+  assert.match(first.content[0].text, /1 element\(s\) ceylon cannot show were left out/);
   const [get, put] = stub.requests;
   assert.deepEqual([get.method, get.url, put.method, put.url, put.auth], ['GET', '/api/drawings/petra', 'PUT', '/api/drawings/petra', 'Bearer secret-token']);
   assert.equal(put.ifMatch, '"0"');
@@ -265,7 +281,7 @@ test('publish_drawing reads an Obsidian drawing with its vault image and replace
 
 test('publish_drawing names the images it could not find and rejects files that are not drawings', async t => {
   const stub = await stubFigmaClone(req => req.method === 'GET' ? [404, {error: 'drawing not found'}] : [200, {id: 'd', title: 'Lost', revision: 1}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 'secret-token'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 'secret-token'});
   t.after(() => { mcp.close(); stub.close(); });
   const dir = await mkdtemp(join(tmpdir(), 'drawing-'));
   const scene = {type: 'excalidraw', elements: [{id: 'i1', type: 'image', fileId: 'f1', x: 0, y: 0, width: 1, height: 1}]};
@@ -285,7 +301,7 @@ test('publish_drawing names the images it could not find and rejects files that 
 // reorders that needed a person to drag, and numbers typed into titles.
 test('publish_screen places a new screen and marks a sub-screen', async t => {
   const stub = await stubFigmaClone(() => [200, {board: 'rubi', screenId: 'config-a', title: '구성인증 상세', number: '03-1', width: 1440, height: 1024, version: 1, author: 'kangmin'}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 't'});
   t.after(() => { mcp.close(); stub.close(); });
   const result = await mcp.call('publish_screen', {board: 'rubi', screen: 'config-a', title: '구성인증 상세', html: '<h1>a</h1>', sub: true, place: {after: 'config'}});
   assert.equal(result.isError, undefined, result.content[0].text);
@@ -297,7 +313,7 @@ test('the server\'s refusal reaches the model word for word', async t => {
   const refusal = 'screen "config-v2" is new on board "rubi", so it needs a place.\nScreens in order (number screenId title):\n01 config 구성인증';
   const taken = 'screen 01 "config" already has the title "구성인증". 고치는 거면 그 id로 다시 올리세요';
   const stub = await stubFigmaClone(req => req.url.endsWith('config-v2') ? [400, {error: refusal}] : [409, {error: taken}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 't'});
   t.after(() => { mcp.close(); stub.close(); });
   const missing = await mcp.call('publish_screen', {board: 'rubi', screen: 'config-v2', title: '구성인증 수정', html: 'x'});
   assert.equal(missing.isError, true);
@@ -309,7 +325,7 @@ test('the server\'s refusal reaches the model word for word', async t => {
 test('move_screen reorders with PATCH and delete_screen deletes, no HTML and no canvas', async t => {
   const board = {id: 'rubi', title: 'Rubi', screens: [{number: '03', screenId: 'config', title: 'A'}, {number: '03-1', screenId: 'config-c', title: 'C'}]};
   const stub = await stubFigmaClone(req => req.method === 'DELETE' ? [204, null] : req.method === 'GET' ? [200, board] : [200, {board: 'rubi', screenId: 'config-c', title: 'C', number: '03-1', version: 4}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 't'});
   t.after(() => { mcp.close(); stub.close(); });
   const moved = await mcp.call('move_screen', {board: 'rubi', screen: 'config-c', place: {before: 'config-b'}});
   assert.equal(moved.isError, undefined, moved.content[0].text);
@@ -326,7 +342,7 @@ test('get_board lists screens in board order as number screenId title', async t 
   const screens = [['01', 'start', '시작'], ['02', 'config', '구성인증'], ['02-1', 'config-a', '구성인증 상세']]
     .map(([number, screenId, title]) => ({number, screenId, title, width: 1440, height: 1024, version: 1, author: 'k', updatedAt: 'now'}));
   const stub = await stubFigmaClone(() => [200, {id: 'rubi', title: 'Rubi', screens}]);
-  const mcp = await startMCP({ARACHNE_URL: stub.url, ARACHNE_TOKEN: 't'});
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 't'});
   t.after(() => { mcp.close(); stub.close(); });
   const text = (await mcp.call('get_board', {board: 'rubi'})).content[0].text;
   const lines = text.split('\n').filter(line => /^\d/.test(line));

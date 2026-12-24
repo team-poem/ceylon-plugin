@@ -1,9 +1,9 @@
 {
-  "name": "arachne",
-  "version": "0.8.0",
-  "description": "Publish the HTML screens your agent builds to a shared arachne board, live, with no approval step.",
+  "name": "ceylon",
+  "version": "0.9.0",
+  "description": "Publish the HTML screens your agent builds to a shared ceylon board, live, with no approval step.",
   "author": {"name": "team-poem"},
-  "repository": "https://github.com/team-poem/arachne-plugin",
+  "repository": "https://github.com/team-poem/ceylon-plugin",
   "license": "UNLICENSED",
-  "keywords": ["arachne", "design", "mcp", "screens"]
+  "keywords": ["ceylon", "design", "mcp", "screens"]
 }
