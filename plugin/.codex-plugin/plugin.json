@@ -1,6 +1,6 @@
 {
   "name": "ceylon",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Publish the HTML screens your agent builds to a shared ceylon board, live, with no approval step.",
   "author": {"name": "team-poem"},
   "repository": "https://github.com/team-poem/ceylon-plugin",
