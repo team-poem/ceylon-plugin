@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'ceylon', version: '0.10.0'};
+const SERVER_INFO = {name: 'ceylon', version: '0.10.1'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
 const DEFAULT_URL = 'https://ceylon.168.107.37.12.sslip.io';
