@@ -18,7 +18,8 @@ async function stubFigmaClone(respond) {
     requests.push({method: req.method, url: req.url, auth: req.headers.authorization, ifMatch: req.headers['if-match'], type: req.headers['content-type'], body: body ? JSON.parse(body) : null});
     plugins.push(req.headers['x-ceylon-plugin']);
     const [status, payload, headers] = respond(req);
-    res.writeHead(status, {'Content-Type': 'application/json', ...headers}).end(JSON.stringify(payload));
+    const html = typeof payload === 'string' && req.url.endsWith('/html');
+    res.writeHead(status, {'Content-Type': html ? 'text/html; charset=utf-8' : 'application/json', ...headers}).end(html ? payload : JSON.stringify(payload));
   });
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
@@ -67,7 +68,7 @@ test('the MCP server lists its tools and publishes a screen with the bearer toke
   assert.deepEqual((await mcp.request('ping')).result, {});
 
   const list = await mcp.request('tools/list', {});
-  assert.deepEqual(list.result.tools.map(tool => tool.name), ['publish_screen', 'move_screen', 'delete_screen', 'publish_drawing', 'list_boards', 'get_board', 'save_config']);
+  assert.deepEqual(list.result.tools.map(tool => tool.name), ['publish_screen', 'move_screen', 'delete_screen', 'publish_drawing', 'read_screen', 'list_boards', 'get_board', 'save_config']);
 
   const dir = await mkdtemp(join(tmpdir(), 'figma-mcp-'));
   const file = join(dir, 'login.html');
@@ -347,4 +348,35 @@ test('get_board lists screens in board order as number screenId title', async t 
   const text = (await mcp.call('get_board', {board: 'rubi'})).content[0].text;
   const lines = text.split('\n').filter(line => /^\d/.test(line));
   assert.deepEqual(lines.map(line => line.split('  ')[0]), ['01 start 시작', '02 config 구성인증', '02-1 config-a 구성인증 상세']);
+});
+
+test('read_screen saves the live HTML for editing and will not drop unpublished local edits', async t => {
+  const live = '<!doctype html><h1>판정 확인</h1>';
+  const board = {id: 'rubi', title: 'Rubi', screens: [{number: '57', screenId: 'st-verdict', title: '판정 확인', width: 1440, height: 1261, version: 2, author: 'k', updatedAt: 'now'}]};
+  const stub = await stubFigmaClone(req => req.url.endsWith('/html') ? [200, live] : [200, board]);
+  const mcp = await startMCP({CEYLON_URL: stub.url, CEYLON_TOKEN: 't'});
+  t.after(() => { mcp.close(); stub.close(); });
+  const file = join(await mkdtemp(join(tmpdir(), 'figma-read-')), '.ceylon', 'rubi', 'st-verdict.html');
+
+  const saved = await mcp.call('read_screen', {board: 'rubi', screen: 'st-verdict', path: file});
+  assert.equal(saved.isError, undefined, saved.content[0].text);
+  assert.equal(await readFile(file, 'utf8'), live);
+  assert.match(saved.content[0].text, /57 "판정 확인" \(rubi\/st-verdict v2, 1440x1261\)/);
+  assert.match(saved.content[0].text, /screen "st-verdict", title "판정 확인"/, 'tells the agent how to republish in place');
+  assert.equal(stub.requests.find(r => r.url.endsWith('/html')).auth, 'Bearer t');
+
+  assert.match((await mcp.call('read_screen', {board: 'rubi', screen: 'st-verdict', path: file})).content[0].text, /^Already up to date/);
+
+  await writeFile(file, live + '<p>local edit</p>');
+  const refused = await mcp.call('read_screen', {board: 'rubi', screen: 'st-verdict', path: file});
+  assert.equal(refused.isError, true);
+  assert.equal(await readFile(file, 'utf8'), live + '<p>local edit</p>', 'local edits survive');
+  await mcp.call('read_screen', {board: 'rubi', screen: 'st-verdict', path: file, overwrite: true});
+  assert.equal(await readFile(file, 'utf8'), live);
+
+  const relative = await mcp.call('read_screen', {board: 'rubi', screen: 'st-verdict', path: '.ceylon/rubi/st-verdict.html'});
+  assert.equal(relative.isError, true);
+  const unknown = await mcp.call('read_screen', {board: 'rubi', screen: 'nope', path: file});
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.content[0].text, /no screen nope[\s\S]*57 st-verdict 판정 확인/, 'lists the screens to pick from');
 });

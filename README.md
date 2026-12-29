@@ -48,6 +48,16 @@ https://ceylon.168.107.37.12.sslip.io 에 Google 계정으로 로그인하고, �
 - 이미 있는 제목으로 새 id를 만들면 서버가 그 화면의 id를 알려 주며 거절합니다.
 - "03-3이랑 03-2 순서 바꿔", "맨 마지막에 둬"는 `move_screen`, 화면 지우기는 `delete_screen`으로 에이전트가 직접 합니다. 사람이 끌어 옮기거나 콘솔 스크립트를 돌릴 필요가 없습니다.
 
+### 이미 있는 화면 고치기
+
+다른 사람이 만든 화면이나 지난 대화에서 만든 화면도 고칠 수 있습니다. 보드 링크와 함께 말합니다.
+
+- Claude Code: `/ceylon:edit`, Codex: `$ceylon:edit` (안 불러도 "9번 화면 ~ 고쳐줘"라고 하면 됩니다)
+- 채팅으로: "https://…/?board=rubi-cert-v2 9번 화면 저학년 고학년 버튼 선택하는 느낌 넣어줘"
+- 문서로: 문서를 첨부하고 "54~65번 화면에 이 문서 바뀐 거 반영해줘". 에이전트가 반영 목록(화면 · 반영 내용 · 근거)을 먼저 보여 주고, "반영해"라고 하면 올립니다.
+
+에이전트는 `read_screen`으로 보드의 지금 HTML을 `./.ceylon/<보드>/<화면>.html`에 받아 바꿀 부분만 고친 뒤 같은 화면 id로 다시 올립니다. 올리지 않은 로컬 수정이 있으면 덮어쓰지 않고 멈춥니다.
+
 `./.ceylon/`이 git에 들어가지 않게 하려면 `.gitignore`에 추가합니다.
 
 Excalidraw 그림도 같은 방식으로 올라갑니다. "볼트의 `Drawing 2026-10-18 21.00.27.excalidraw.md` 올려 줘"라고 하면 에이전트가 `publish_drawing`으로 올리고 그림 링크를 줍니다. Obsidian이 압축해 저장한 그림과 붙여 넣은 이미지도 볼트에서 찾아 함께 올립니다. 그림을 고친 뒤 다시 올리면 열어 둔 사람의 화면도 바로 바뀝니다. 브라우저에서 고친 내용은 덮어쓰이니, 지금 고치고 있는 파일에서 올립니다.
@@ -62,6 +72,7 @@ Excalidraw 그림도 같은 방식으로 올라갑니다. "볼트의 `Drawing 20
   "mcp__plugin_ceylon_ceylon__move_screen",
   "mcp__plugin_ceylon_ceylon__delete_screen",
   "mcp__plugin_ceylon_ceylon__publish_drawing",
+  "mcp__plugin_ceylon_ceylon__read_screen",
   "mcp__plugin_ceylon_ceylon__list_boards",
   "mcp__plugin_ceylon_ceylon__get_board"
 ]}}

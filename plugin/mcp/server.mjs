@@ -3,10 +3,10 @@
 import {DrawingError, readDrawing} from './drawing.mjs';
 import {chmod, mkdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {dirname, join, resolve} from 'node:path';
+import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 
-const SERVER_INFO = {name: 'ceylon', version: '0.9.0'};
+const SERVER_INFO = {name: 'ceylon', version: '0.10.0'};
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
 const DEFAULT_URL = 'https://ceylon.168.107.37.12.sslip.io';
@@ -124,6 +124,21 @@ const tools = [
     },
   },
   {
+    name: 'read_screen',
+    description: 'Download the live HTML of a screen that is on a board into a local file, to change an existing screen: "9번 화면 버튼 고쳐", "이 문서 바뀐 거 반영해". Edit that file, then publish it with publish_screen by path under the same screen id and title. Refuses to replace a local file that holds different, unpublished HTML unless overwrite is true. Returns the file path and the screen\'s number, title, size and version.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        board: {type: 'string', pattern: SLUG},
+        screen: {type: 'string', pattern: SLUG, description: 'Screen id; get_board lists "number screenId title" to find it from a number like 17.'},
+        path: {type: 'string', description: 'Absolute path of the local file to write, normally <your working directory>/.ceylon/<board>/<screen>.html, the file the mode skill edits.'},
+        overwrite: {type: 'boolean', description: 'Replace a local file whose HTML differs from the board. Only when the user agrees to drop those local edits.'},
+      },
+      required: ['board', 'screen', 'path'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'list_boards',
     description: 'List ceylon boards, newest first, with screen counts and authors.',
     inputSchema: {type: 'object', properties: {}, additionalProperties: false},
@@ -164,8 +179,8 @@ const updateNotice = text => !newerPlugin || text.includes(UPDATE_COMMAND) ? tex
 
 const boardURL = (config, board) => `${config.url}/?board=${encodeURIComponent(board)}`;
 
-async function api(config, method, path, body, extra = {}) {
-  const headers = {Accept: 'application/json', 'X-Ceylon-Plugin': SERVER_INFO.version, ...extra};
+async function api(config, method, path, body, extra = {}, raw = false) {
+  const headers = {Accept: raw ? 'text/html' : 'application/json', 'X-Ceylon-Plugin': SERVER_INFO.version, ...extra};
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
@@ -189,6 +204,7 @@ async function api(config, method, path, body, extra = {}) {
       : response.status === 405 || (response.status === 404 && method === 'PATCH') ? ' This ceylon server is older than move_screen.' : '';
     throw Object.assign(new ToolError(`ceylon ${method} ${path} failed: HTTP ${response.status} ${detail}.${hint}`), {status: response.status});
   }
+  if (raw) return text;
   return text ? JSON.parse(text) : null;
 }
 
@@ -254,6 +270,24 @@ const handlers = {
     ].filter(Boolean);
     return [`Published "${saved.title}" as drawing ${drawing} v${saved.revision} (${read.scene.elements.length} elements, ${Object.keys(read.scene.files).length} image(s)).`,
       `Drawing: ${config.url}/drawing.html?drawing=${encodeURIComponent(drawing)}`, ...notes].join('\n');
+  },
+  async read_screen(args, config) {
+    const board = id(args.board, 'board'), screen = id(args.screen, 'screen');
+    const info = await api(config, 'GET', `/api/boards/${board}`);
+    const meta = info.screens.find(s => s.screenId === screen);
+    if (!meta) throw new ToolError(`Board ${board} has no screen ${screen}.\n${screenLines(info).split('\n').map(line => line.replace(/  \(.*$/, '')).join('\n')}`);
+    const html = await api(config, 'GET', `/api/boards/${board}/screens/${screen}/html`, undefined, {}, true);
+    if (typeof args.path !== 'string' || !isAbsolute(args.path)) throw new ToolError(`path must be an absolute file path such as <working directory>/.ceylon/${board}/${screen}.html, got ${JSON.stringify(args.path)}.`);
+    const file = resolve(args.path);
+    const local = await readFile(file, 'utf8').catch(error => error.code === 'ENOENT' ? null : Promise.reject(new ToolError(`Could not read ${file}: ${error.code ?? error.message}.`)));
+    const same = local === html;
+    if (local !== null && !same && args.overwrite !== true) throw new ToolError(`${file} already holds HTML that differs from ${board}/${screen} v${meta.version} on the board, likely edits not yet published. Publish that file first, read into another path, or pass overwrite: true once the user agrees to drop those edits.`);
+    if (!same) {
+      await mkdir(dirname(file), {recursive: true});
+      await writeFile(file, html);
+    }
+    return [`${same ? 'Already up to date' : 'Saved'}: ${meta.number ?? '-'} "${meta.title}" (${board}/${screen} v${meta.version}, ${meta.width}x${meta.height}) at ${file}`,
+      `Edit only what the user asked, then publish_screen with board "${board}", screen "${screen}", title "${meta.title}", path "${file}", width ${meta.width}, and height ${meta.height} or more if the content grew.`].join('\n');
   },
   async list_boards(args, config) {
     const boards = await api(config, 'GET', '/api/boards');

@@ -37,10 +37,10 @@ A publish replaces the drawing with the file's contents, including edits someone
 
 ## Tool names
 
-The MCP tools are `publish_screen`, `move_screen`, `delete_screen`, `publish_drawing`, `list_boards`, `get_board`, and `save_config`. Reorders ("순서 바꿔", "맨 마지막에") are `move_screen`; never ask a person to drag a frame. Claude Code names them `mcp__plugin_ceylon_ceylon__<tool>` when this plugin is installed, and `mcp__ceylon__<tool>` when the server was added by hand with `claude mcp add ceylon ...`.
+The MCP tools are `publish_screen`, `move_screen`, `delete_screen`, `publish_drawing`, `read_screen`, `list_boards`, `get_board`, and `save_config`. To change a screen that is already on a board, follow the [edit skill](../edit/SKILL.md): `read_screen` pulls its live HTML into a local file first. Reorders ("순서 바꿔", "맨 마지막에") are `move_screen`; never ask a person to drag a frame. Claude Code names them `mcp__plugin_ceylon_ceylon__<tool>` when this plugin is installed, and `mcp__ceylon__<tool>` when the server was added by hand with `claude mcp add ceylon ...`.
 
 To publish without a permission prompt in Claude Code, the user adds this to `permissions.allow` in `~/.claude/settings.json`:
 
 ```json
-{"permissions": {"allow": ["mcp__plugin_ceylon_ceylon__publish_screen", "mcp__plugin_ceylon_ceylon__move_screen", "mcp__plugin_ceylon_ceylon__delete_screen", "mcp__plugin_ceylon_ceylon__publish_drawing", "mcp__plugin_ceylon_ceylon__list_boards", "mcp__plugin_ceylon_ceylon__get_board"]}}
+{"permissions": {"allow": ["mcp__plugin_ceylon_ceylon__publish_screen", "mcp__plugin_ceylon_ceylon__move_screen", "mcp__plugin_ceylon_ceylon__delete_screen", "mcp__plugin_ceylon_ceylon__publish_drawing", "mcp__plugin_ceylon_ceylon__read_screen", "mcp__plugin_ceylon_ceylon__list_boards", "mcp__plugin_ceylon_ceylon__get_board"]}}
 ```
